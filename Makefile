@@ -2,11 +2,10 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-iptv-v2
 PKG_VERSION:=2.1.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:= \
-	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD \
 	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY
 
 include $(INCLUDE_DIR)/package.mk
@@ -47,21 +46,12 @@ define Package/luci-app-rtl9617c-iptv-v2
   PKGARCH:=all
   DEPENDS:=@TARGET_rtl9617c \
     +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
-    +rtl9617c-iptv-m2u-joiner +rtl9617c-iptv-msd \
-    +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD:rtp2httpd \
+    +rtl9617c-iptv-m2u-joiner +rtl9617c-iptv-msd +rtp2httpd +msd_lite +udpxy \
     +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY:omcproxy
   URL:=https://github.com/crysister/luci-app-rtl9617c-iptv-v2
 endef
 
 define Package/luci-app-rtl9617c-iptv-v2/config
-  config PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD
-    bool "Include rtp2httpd HTTP/TCP unicast proxy (Web /player + M3U rewrite)"
-    depends on PACKAGE_luci-app-rtl9617c-iptv-v2
-    default y
-    help
-      Pulls in rtp2httpd alongside the built-in zero-dependency rtl9617c-iptv-msd
-      hub. Disable if you only need rtl9617c-iptv-msd (FCC + RTSP) and PE 0-CPU M2U.
-
   config PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY
     bool "Include omcproxy for L3 hardware multicast routing (L3FE MCE)"
     depends on PACKAGE_luci-app-rtl9617c-iptv-v2
