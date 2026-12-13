@@ -50,6 +50,7 @@ define Package/luci-app-rtl9617c-iptv-v2
     +rtl9617c-iptv-m2u-joiner +rtl9617c-iptv-msd \
     +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD:rtp2httpd \
     +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY:omcproxy
+  URL:=https://github.com/crysister/luci-app-rtl9617c-iptv-v2
 endef
 
 define Package/luci-app-rtl9617c-iptv-v2/config

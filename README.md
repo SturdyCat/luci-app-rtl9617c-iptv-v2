@@ -1,0 +1,25 @@
+# luci-app-rtl9617c-iptv-v2
+
+[English](README_EN.md) | 简体中文
+
+Realtek RTL9617C（Taurus）新一代 **IPTV v2 融合控制中心**，作为 [crysister/rtl9617c-packages](https://github.com/crysister/rtl9617c-packages) 的独立子模块维护。
+
+## 核心能力
+
+- **全拓扑接入与运营商认证**：兼容 L2 桥接 / L3 硬件组播路由（`omcproxy` + L3FE MCE）与电信/联通 DHCP Option 60 / 61 / 121 认证与独立路由表隔离；安装及关闭模式下自动清理 OpenWrt 原厂占位 `omcproxy` 配置并停用空闲代理。
+- **内置零依赖 C11 HTTP 单播转发核心（`rtl9617c-iptv-msd`）**：支持 2 的幂次共享环形缓冲（188 字节 MPEG-TS 同步预缓存 + 慢客户端保护）、电信/联通/华为/中兴 FCC 快速换台（RTCP FMT 2/3/4/5）及 RTSP TCP 交错回放，亦可选配 `rtp2httpd`。
+- **双核 Taroko PE 0% ARM CPU 硬件组播转单播（`rtl9617c-iptv-m2u-joiner` + `rtl9617c-pe-offload`）**：由轻量 IGMPv2/v3 成员守护维持上游 OLT 订阅，L3FE CLS TCAM 将 UDP/RTP 负载直通 Taroko PE0/PE1 完成硬件 1-to-N 组播转单播卸载。
+- **LuCI 三标签页控制台**：总览与拓扑（Overview）、HTTP 单播代理（Proxy）、PE 0-CPU M2U（M2U），完整支持中英文（`zh_Hans`）与浅色/深色主题。
+
+## 包含软件包
+
+| 软件包 | 说明 |
+| :--- | :--- |
+| `luci-app-rtl9617c-iptv-v2` | LuCI Web 界面、ucode 编排与 rpcd 后端 |
+| `luci-i18n-rtl9617c-iptv-v2-zh-cn` | 简体中文语言包 |
+| `rtl9617c-iptv-msd` | 零依赖 C11 组播/FCC/RTSP 转 HTTP 单播 Hub |
+| `rtl9617c-iptv-m2u-joiner` | RTL9617C PE 0-CPU 硬件 M2U IGMP 成员守护 |
+
+## 许可证
+
+GPL-2.0-or-later（详见 [LICENSE](LICENSE)）。

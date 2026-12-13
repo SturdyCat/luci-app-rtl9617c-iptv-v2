@@ -1,0 +1,5 @@
+*.o
+*.lmo
+*.out
+rtl9617c-iptv-msd
+rtl9617c-iptv-m2u-joiner
