@@ -1541,6 +1541,33 @@ export function load_config(u) {
 	};
 }
 
+function write_atomic(path, content) {
+	let tmp = path + '.tmp';
+	if (writefile(tmp, content) == null)
+		return false;
+	return rename(tmp, path) === true;
+}
+
+export function sync_runtime_playlists(u) {
+	if (!u || type(u.get_all) != 'function')
+		return false;
+	if (!access(STATE_DIR, 'r'))
+		mkdir(STATE_DIR, 0o755);
+	let cfg = load_config(u);
+	let http_opts = {
+		mode: 'http',
+		host: cfg.env.lan_ip,
+		port: cfg.http_proxy.port,
+		backend: cfg.http_proxy.backend,
+		token: cfg.http_proxy.r2h_token,
+		default_fcc: cfg.http_proxy.default_fcc
+	};
+	write_atomic(PLAYLIST_M3U_PATH, generate_m3u(cfg.channels, http_opts));
+	write_atomic(PLAYLIST_TXT_PATH, generate_txt(cfg.channels, http_opts));
+	write_atomic(PLAYLIST_MCAST_PATH, generate_m3u(cfg.channels, { mode: 'mcast' }));
+	return true;
+}
+
 export function get_status(u) {
 	let cfg = load_config(u);
 	let hw_raw = read_trim(MCAST_HW_PARAM);
@@ -2662,33 +2689,6 @@ export function delete_m2u_rule(u, sid) {
 	u.delete('rtl9617c_iptv_v2', sid);
 	u.commit('rtl9617c_iptv_v2');
 	return { ok: true };
-}
-
-function write_atomic(path, content) {
-	let tmp = path + '.tmp';
-	if (writefile(tmp, content) == null)
-		return false;
-	return rename(tmp, path) === true;
-}
-
-export function sync_runtime_playlists(u) {
-	if (!u || type(u.get_all) != 'function')
-		return false;
-	if (!access(STATE_DIR, 'r'))
-		mkdir(STATE_DIR, 0o755);
-	let cfg = load_config(u);
-	let http_opts = {
-		mode: 'http',
-		host: cfg.env.lan_ip,
-		port: cfg.http_proxy.port,
-		backend: cfg.http_proxy.backend,
-		token: cfg.http_proxy.r2h_token,
-		default_fcc: cfg.http_proxy.default_fcc
-	};
-	write_atomic(PLAYLIST_M3U_PATH, generate_m3u(cfg.channels, http_opts));
-	write_atomic(PLAYLIST_TXT_PATH, generate_txt(cfg.channels, http_opts));
-	write_atomic(PLAYLIST_MCAST_PATH, generate_m3u(cfg.channels, { mode: 'mcast' }));
-	return true;
 }
 
 export function fetch_playlist_url(raw_url) {

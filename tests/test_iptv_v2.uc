@@ -471,6 +471,19 @@ assert_eq('imp_rep_ch1_name', cu.store.ch_1.name, 'CCTV-4K');
 let clr_all = iptv.clear_channels(cu, '');
 assert_true('clr_all_ok', clr_all.ok && clr_all.removed == 2 && clr_all.remaining == 0);
 
+/* Guard against ucode non-hoisting ReferenceError inside apply_uplink_and_proxy */
+let app_u = {
+	load: function() {},
+	commit: function() {},
+	get: function() { return null; },
+	get_all: function() { return {}; },
+	set: function() {},
+	delete: function() {},
+	foreach: function() {}
+};
+let app_off = iptv.apply_uplink_and_proxy(app_u, { uplink: { mode: 'off' }, http_proxy: { enabled: false }, hw_m2u: { enabled: false } });
+assert_true('apply_off_no_ref_err', app_off && app_off.ok === true && app_off.mode == 'off');
+
 if (failed > 0) {
 	warn(sprintf('test_iptv_v2: %d passed, %d FAILED\n', passed, failed));
 	exit(1);
