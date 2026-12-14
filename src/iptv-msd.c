@@ -33,6 +33,7 @@
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/timerfd.h>
 #include <syslog.h>
 #include <time.h>
@@ -43,6 +44,10 @@
 #define BATCH_PKTS		32
 #define MAX_UDP_PKT		1600
 #define HTTP_REQ_MAX		2048
+#define PLAYLIST_MAX_BYTES	(2U * 1024U * 1024U)
+#define PLAYLIST_M3U_PATH	"/var/run/rtl9617c-iptv-v2/playlist.m3u"
+#define PLAYLIST_TXT_PATH	"/var/run/rtl9617c-iptv-v2/playlist.txt"
+#define PLAYLIST_MCAST_PATH	"/var/run/rtl9617c-iptv-v2/playlist-mcast.m3u"
 #define HTTP_HDR_OUT_MAX	1024
 #define RTSP_BUF_MAX		8192
 #define RTSP_RING_SIZE		(512U * 1024U)
@@ -1519,6 +1524,61 @@ static bool parse_ip_port(const char *s, struct in_addr *ip_out, uint16_t *port_
 	return true;
 }
 
+static void serve_playlist_file(struct http_client *c, const char *filepath,
+				const char *ctype, bool is_head)
+{
+	int fd = open(filepath, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) {
+		send_http_error(c, 404, "Playlist not generated yet. Add or import channels in LuCI IPTV v2.\n");
+		return;
+	}
+	struct stat st;
+	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+	    (uint64_t)st.st_size > PLAYLIST_MAX_BYTES) {
+		close(fd);
+		send_http_error(c, 404, "Playlist unavailable.\n");
+		return;
+	}
+	size_t fsz = (size_t)st.st_size;
+	char *buf = malloc(fsz + 1U);
+	if (!buf) {
+		close(fd);
+		send_http_error(c, 500, "Out of memory\n");
+		return;
+	}
+	size_t off = 0;
+	while (off < fsz) {
+		ssize_t n = read(fd, buf + off, fsz - off);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			free(buf);
+			close(fd);
+			send_http_error(c, 500, "Failed reading playlist\n");
+			return;
+		}
+		if (n == 0)
+			break;
+		off += (size_t)n;
+	}
+	close(fd);
+	buf[off] = '\0';
+
+	c->static_body = buf;
+	c->static_len = is_head ? 0 : off;
+	c->static_sent = 0;
+	c->mode = CLI_STATIC_RESP;
+	c->hdr_sent = 0;
+	c->hdr_len = (size_t)snprintf(c->hdr_buf, sizeof(c->hdr_buf),
+		"HTTP/1.1 200 OK\r\n"
+		"Content-Type: %s; charset=utf-8\r\n"
+		"Cache-Control: no-store\r\n"
+		"Content-Length: %zu\r\n"
+		"Connection: close\r\n\r\n",
+		ctype, off);
+	flush_client_stream(c);
+}
+
 static void handle_http_request(struct http_client *c)
 {
 	char method[16] = "", url[1024] = "";
@@ -1569,6 +1629,19 @@ static void handle_http_request(struct http_client *c)
 			"Connection: close\r\n\r\n",
 			html ? "text/html" : "application/json", blen);
 		flush_client_stream(c);
+		return;
+	}
+
+	if (strcmp(path, "/playlist.m3u") == 0) {
+		serve_playlist_file(c, PLAYLIST_M3U_PATH, "audio/x-mpegurl", is_head);
+		return;
+	}
+	if (strcmp(path, "/playlist.txt") == 0) {
+		serve_playlist_file(c, PLAYLIST_TXT_PATH, "text/plain", is_head);
+		return;
+	}
+	if (strcmp(path, "/playlist-mcast.m3u") == 0) {
+		serve_playlist_file(c, PLAYLIST_MCAST_PATH, "audio/x-mpegurl", is_head);
 		return;
 	}
 
@@ -1698,7 +1771,7 @@ static void handle_http_request(struct http_client *c)
 		return;
 	}
 
-	send_http_error(c, 404, "Not Found. Use /rtp/<group>:<port>, /udp/<group>:<port>, /rtsp/..., or /status\n");
+	send_http_error(c, 404, "Not Found. Use /rtp/<group>:<port>, /udp/<group>:<port>, /rtsp/..., /playlist.m3u, /playlist.txt, or /status\n");
 }
 
 static void on_client_http_event(struct http_client *c, uint32_t events)

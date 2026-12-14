@@ -311,6 +311,166 @@ assert_eq('omc_prune_mixed_removed', pr_mixed.removed, 1);
 assert_eq('omc_prune_mixed_remaining', pr_mixed.remaining, 2);
 assert_eq('omc_prune_mixed_deleted_0', mock_mixed.deleted[0], 'cfg01');
 
+/* 8. Multicast URL parser, playlist parser (M3U / DIYP TXT / CSV / udpxy), TXT exporter & batch import */
+let u_rtp = iptv.parse_mcast_source_url('rtp://239.45.3.209:5140?fcc=10.1.2.3:8027$Telecom');
+assert_true('src_rtp_fcc', u_rtp && u_rtp.proto == 'rtp' && u_rtp.group_ip == '239.45.3.209' && u_rtp.group_port == 5140 && u_rtp.fcc == '10.1.2.3:8027');
+
+let u_udpat = iptv.parse_mcast_source_url('udp://@239.10.0.1:8000');
+assert_true('src_udp_at', u_udpat && u_udpat.proto == 'udp' && u_udpat.group_ip == '239.10.0.1' && u_udpat.group_port == 8000);
+
+let u_igmp = iptv.parse_mcast_source_url('igmp://239.93.0.184:5140');
+assert_true('src_igmp', u_igmp && u_igmp.proto == 'rtp' && u_igmp.group_ip == '239.93.0.184' && u_igmp.group_port == 5140);
+
+let u_udpxy = iptv.parse_mcast_source_url('http://192.168.1.1:4022/udpxy/rtp/239.45.3.210:5140?fcc=10.2.3.4%3A8027&token=xyz');
+assert_true('src_udpxy', u_udpxy && u_udpxy.proto == 'rtp' && u_udpxy.group_ip == '239.45.3.210' && u_udpxy.group_port == 5140 && u_udpxy.fcc == '10.2.3.4:8027');
+
+let u_fcc_path = iptv.parse_mcast_source_url('http://192.168.1.1:5140/fcc/10.5.6.7:8027/239.45.3.211:5140');
+assert_true('src_fcc_path', u_fcc_path && u_fcc_path.proto == 'rtp' && u_fcc_path.group_ip == '239.45.3.211' && u_fcc_path.fcc == '10.5.6.7:8027');
+
+let u_bare = iptv.parse_mcast_source_url('239.45.3.212:5140');
+assert_true('src_bare', u_bare && u_bare.proto == 'rtp' && u_bare.group_ip == '239.45.3.212' && u_bare.group_port == 5140);
+
+assert_eq('src_unicast_reject', iptv.parse_mcast_source_url('http://192.168.1.1:5140/rtp/192.168.1.50:5140'), null);
+assert_eq('src_hls_reject', iptv.parse_mcast_source_url('https://example.com/live/cctv1.m3u8'), null);
+assert_eq('src_rtsp_reject', iptv.parse_mcast_source_url('rtsp://10.1.2.3:554/ch1'), null);
+
+let m3u_sample =
+	'\xef\xbb\xbf#EXTM3U\r\n' +
+	'#EXTINF:-1 tvg-name="CCTV1" tvg-logo="https://img.example.com/cctv1.png" group-title="央视,超清",CCTV-1 综合\r\n' +
+	'rtp://239.45.3.209:5140?fcc=10.1.2.3:8027\r\n' +
+	'#EXTINF:-1,CCTV-5 体育\r\n' +
+	'#EXTGRP:体育频道\r\n' +
+	'http://192.168.100.1:4022/udp/239.45.3.210:5140\r\n' +
+	'#EXTINF:-1 group-title="网络",网络单播台\r\n' +
+	'https://example.com/live.m3u8\r\n' +
+	'#EXTINF:-1 group-title="央视",CCTV-1 重复\r\n' +
+	'rtp://239.45.3.209:5140\r\n';
+let pm = iptv.parse_playlist_text(m3u_sample, { default_category: '默认' });
+assert_eq('pm_format', pm.format, 'm3u');
+assert_eq('pm_count', pm.parsed_count, 2);
+assert_eq('pm_ch0_name', pm.channels[0].name, 'CCTV-1 综合');
+assert_eq('pm_ch0_cat', pm.channels[0].category, '央视,超清');
+assert_eq('pm_ch0_fcc', pm.channels[0].fcc, '10.1.2.3:8027');
+assert_eq('pm_ch0_logo', pm.channels[0].logo, 'https://img.example.com/cctv1.png');
+assert_eq('pm_ch0_tvg', pm.channels[0].tvg_name, 'CCTV1');
+assert_eq('pm_ch1_cat_extgrp', pm.channels[1].category, '体育频道');
+assert_eq('pm_ch1_proto', pm.channels[1].proto, 'udp');
+assert_eq('pm_skip_non_mcast', pm.skipped_non_mcast, 1);
+assert_eq('pm_dups', pm.duplicates_in_input, 1);
+
+let txt_sample =
+	'央视,#genre#\n' +
+	'CCTV-1,https://unicast.example.com/1.m3u8#rtp://239.1.1.1:5140$电信组播\n' +
+	'卫视，#genre#\n' +
+	'湖南卫视，udp://@239.1.1.2:5140\n' +
+	'纯单播台,http://example.com/2.m3u8\n' +
+	'bad line without url\n';
+let pt = iptv.parse_playlist_text(txt_sample, { default_category: 'IPTV' });
+assert_eq('pt_format', pt.format, 'txt');
+assert_eq('pt_count', pt.parsed_count, 2);
+assert_eq('pt_ch0_cat', pt.channels[0].category, '央视');
+assert_eq('pt_ch0_ip', pt.channels[0].group_ip, '239.1.1.1');
+assert_eq('pt_ch1_cat_fullwidth', pt.channels[1].category, '卫视');
+assert_eq('pt_ch1_name_fullwidth', pt.channels[1].name, '湖南卫视');
+assert_eq('pt_skip_non_mcast', pt.skipped_non_mcast, 1);
+assert_eq('pt_skip_invalid', pt.skipped_invalid, 1);
+
+let csv_sample =
+	'name,category,proto,group_ip,group_port,fcc\n' +
+	'CCTV-4K,4K,rtp,239.45.3.220,5140,10.9.9.9:8027\n' +
+	'广东卫视,卫视,udp://239.45.3.221:5140\n';
+let pc = iptv.parse_playlist_text(csv_sample);
+assert_eq('pc_format', pc.format, 'csv');
+assert_eq('pc_count', pc.parsed_count, 2);
+assert_eq('pc_ch0_fcc', pc.channels[0].fcc, '10.9.9.9:8027');
+assert_eq('pc_ch1_proto', pc.channels[1].proto, 'udp');
+
+let m3u_rich = iptv.generate_m3u(pm.channels, { mode: 'http', host: '192.168.1.1', port: 5140, backend: 'rtl9617c_msd', default_fcc: '10.8.8.8:8027' });
+assert_true('m3u_rich_logo', index(m3u_rich, 'tvg-logo="https://img.example.com/cctv1.png"') > 0);
+assert_true('m3u_rich_tvg', index(m3u_rich, 'tvg-name="CCTV1"') > 0);
+assert_true('m3u_rich_ch_fcc_override', index(m3u_rich, 'http://192.168.1.1:5140/rtp/239.45.3.209:5140?fcc=10.1.2.3:8027') > 0);
+assert_true('m3u_rich_def_fcc_fallback', index(m3u_rich, 'http://192.168.1.1:5140/udp/239.45.3.210:5140?fcc=10.8.8.8:8027') > 0);
+
+let txt_out = iptv.generate_txt(pt.channels, { mode: 'http', host: '192.168.1.1', port: 5140, backend: 'rtl9617c_msd' });
+assert_true('txt_out_grp0', index(txt_out, '央视,#genre#\nCCTV-1,http://192.168.1.1:5140/rtp/239.1.1.1:5140\n') == 0);
+assert_true('txt_out_grp1', index(txt_out, '卫视,#genre#\n湖南卫视,http://192.168.1.1:5140/udp/239.1.1.2:5140\n') > 0);
+
+assert_eq('utf8_trunc_cjk', iptv.utf8_truncate('央视超清', 7), '央视');
+
+/* 9. Batch import_channels & clear_channels state machine on mock UCI */
+function make_channel_uci(initial) {
+	let store = {};
+	for (let k in (initial || {}))
+		store[k] = initial[k];
+	let commits = 0;
+	return {
+		store: store,
+		commits: function() { return commits; },
+		load: function() {},
+		commit: function() { commits++; },
+		get: function(pkg, sid, opt) {
+			if (!(sid in store))
+				return null;
+			return opt != null ? store[sid][opt] : store[sid]['.type'];
+		},
+		set: function(pkg, sid, opt, val) {
+			if (val == null) {
+				if (!(sid in store))
+					store[sid] = { '.name': sid };
+				store[sid]['.type'] = opt;
+			} else {
+				if (!(sid in store))
+					store[sid] = { '.name': sid };
+				store[sid][opt] = val;
+			}
+		},
+		delete: function(pkg, sid, opt) {
+			if (!(sid in store))
+				return;
+			if (opt == null)
+				delete store[sid];
+			else
+				delete store[sid][opt];
+		},
+		foreach: function(pkg, stype, cb) {
+			for (let sid in store) {
+				if (store[sid]['.type'] == stype)
+					cb(store[sid]);
+			}
+		}
+	};
+}
+
+let cu = make_channel_uci({
+	ch_1: { '.name': 'ch_1', '.type': 'channel', name: 'Old-CCTV1', category: 'Old', proto: 'rtp', group_ip: '239.1.1.1', group_port: '5140' }
+});
+
+let dry = iptv.import_channels(cu, { content: txt_sample, mode: 'merge', dry_run: true });
+assert_true('imp_dry_ok', dry.ok && dry.dry_run === true);
+assert_eq('imp_dry_add', dry.to_add, 1);
+assert_eq('imp_dry_skip_existing', dry.skipped_existing, 1);
+assert_eq('imp_dry_no_commit', cu.commits(), 0);
+
+let mrg = iptv.import_channels(cu, { content: txt_sample, mode: 'merge' });
+assert_true('imp_merge_ok', mrg.ok && mrg.added == 1 && mrg.skipped_existing == 1 && mrg.total_saved == 2);
+assert_eq('imp_merge_kept_old_name', cu.store.ch_1.name, 'Old-CCTV1');
+assert_eq('imp_merge_single_commit', cu.commits(), 1);
+
+let upd = iptv.import_channels(cu, { content: txt_sample, mode: 'update' });
+assert_true('imp_upd_ok', upd.ok && upd.added == 0 && upd.updated == 2 && upd.total_saved == 2);
+assert_eq('imp_upd_new_name', cu.store.ch_1.name, 'CCTV-1');
+assert_eq('imp_upd_new_cat', cu.store.ch_1.category, '央视');
+
+let clr_cat = iptv.clear_channels(cu, '卫视');
+assert_true('clr_cat_ok', clr_cat.ok && clr_cat.removed == 1 && clr_cat.remaining == 1);
+
+let rep = iptv.import_channels(cu, { content: csv_sample, mode: 'replace' });
+assert_true('imp_rep_ok', rep.ok && rep.added == 2 && rep.total_saved == 2);
+assert_eq('imp_rep_ch1_name', cu.store.ch_1.name, 'CCTV-4K');
+
+let clr_all = iptv.clear_channels(cu, '');
+assert_true('clr_all_ok', clr_all.ok && clr_all.removed == 2 && clr_all.remaining == 0);
+
 if (failed > 0) {
 	warn(sprintf('test_iptv_v2: %d passed, %d FAILED\n', passed, failed));
 	exit(1);

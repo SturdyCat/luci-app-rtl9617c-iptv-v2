@@ -7,7 +7,8 @@
 					"status",
 					"get_neighbors",
 					"export_m3u",
-					"preview_opt60"
+					"preview_opt60",
+					"preview_import_channels"
 				]
 			},
 			"uci": [
@@ -24,6 +25,8 @@
 					"delete_m2u_rule",
 					"save_channel",
 					"delete_channel",
+					"import_channels",
+					"clear_channels",
 					"import_v1",
 					"disable_all"
 				]

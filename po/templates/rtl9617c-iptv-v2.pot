@@ -1189,3 +1189,196 @@ msgstr ""
 
 msgid "Direct LAN port bypasses L2FE completely (reads real hardware LDPID from board DT, e.g. PT1500 2.5G LAN1 = LDPID 6)."
 msgstr ""
+
+msgid "All Categories"
+msgstr ""
+
+msgid "Auto-extracts multicast groups from rtp://, udp://@, igmp://, udpxy/msd/rtp2httpd HTTP links, and per-channel ?fcc= servers. Non-multicast links are safely skipped."
+msgstr ""
+
+msgid "Batch Import"
+msgstr ""
+
+msgid "Batch Import Channel Sources"
+msgstr ""
+
+msgid "Batch import M3U/M3U8, DIYP TXT, CSV, or udpxy playlists, subscribe over LAN, and export HTTP Unicast or Raw Multicast lists."
+msgstr ""
+
+msgid "Batch import complete: %d added, %d updated, %d skipped (total %d saved)."
+msgstr ""
+
+msgid "Batch import failed"
+msgstr ""
+
+msgid "Capped at 500 channels"
+msgstr ""
+
+msgid "Channel FCC"
+msgstr ""
+
+msgid "Channel FCC (Optional)"
+msgstr ""
+
+msgid "Clear All"
+msgstr ""
+
+msgid "Clear Category"
+msgstr ""
+
+msgid "Clear all %d saved channels?"
+msgstr ""
+
+msgid "Cleared %d saved channels."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Confirm Batch Import"
+msgstr ""
+
+msgid "Delete all %d channels in category \"%s\"?"
+msgstr ""
+
+msgid "Duplicates"
+msgstr ""
+
+msgid "Export HTTP .txt"
+msgstr ""
+
+msgid "Failed to import playlist."
+msgstr ""
+
+msgid "Failed to preview playlist URL."
+msgstr ""
+
+msgid "Fallback Category"
+msgstr ""
+
+msgid "Fetch from URL"
+msgstr ""
+
+msgid "Fetched directly by the router (15s timeout, up to 1 MiB). Supports M3U/M3U8, DIYP TXT, and CSV playlists."
+msgstr ""
+
+msgid "Fetching and importing remote playlist..."
+msgstr ""
+
+msgid "Fetching playlist preview..."
+msgstr ""
+
+msgid "File exceeds 4 MiB limit."
+msgstr ""
+
+msgid "Format"
+msgstr ""
+
+msgid "Hide Batch Import"
+msgstr ""
+
+msgid "Import Mode"
+msgstr ""
+
+msgid "Importing batch %d/%d..."
+msgstr ""
+
+msgid "Importing..."
+msgstr ""
+
+msgid "Invalid Lines"
+msgstr ""
+
+msgid "LAN M3U Subscription"
+msgstr ""
+
+msgid "LAN TXT Subscription (DIYP)"
+msgstr ""
+
+msgid "M3U subscription URL copied"
+msgstr ""
+
+msgid "Merge & Update Matching Multicast"
+msgstr ""
+
+msgid "Merge (Keep Existing, Skip Duplicates)"
+msgstr ""
+
+msgid "New"
+msgstr ""
+
+msgid "No channels match the current category or search filter."
+msgstr ""
+
+msgid "No saved channels yet. Use Batch Import or Add Channel above to manage your playlist."
+msgstr ""
+
+msgid "No valid IPv4 multicast channels (224.0.0.0/4) found in the playlist."
+msgstr ""
+
+msgid "No valid IPv4 multicast channels (224.0.0.0/4) found to import."
+msgstr ""
+
+msgid "Non-Multicast Ignored"
+msgstr ""
+
+msgid "Parse & Preview"
+msgstr ""
+
+msgid "Paste M3U / DIYP TXT / udpxy / Multicast List"
+msgstr ""
+
+msgid "Paste Playlist Text"
+msgstr ""
+
+msgid "Please enter a playlist URL (http:// or https://)."
+msgstr ""
+
+msgid "Please upload a playlist file or paste channel list text first."
+msgstr ""
+
+msgid "Remote Playlist URL (http:// or https://)"
+msgstr ""
+
+msgid "Removed %d channels from \"%s\"."
+msgstr ""
+
+msgid "Replace All Saved Channels"
+msgstr ""
+
+msgid "Replace all existing saved channels with %d imported channels?"
+msgstr ""
+
+msgid "Replace all existing saved channels with the imported playlist?"
+msgstr ""
+
+msgid "Saved Channels & Batch Import"
+msgstr ""
+
+msgid "Search channel name or multicast IP..."
+msgstr ""
+
+msgid "Showing first %d of %d parsed multicast channels."
+msgstr ""
+
+msgid "Skip Existing"
+msgstr ""
+
+msgid "Supports .m3u, .m3u8, DIYP/TVBox .txt, and .csv (auto-detects UTF-8 / GBK)."
+msgstr ""
+
+msgid "TXT subscription URL copied"
+msgstr ""
+
+msgid "Up to 500 saved multicast channels · chunked upload safe for large files"
+msgstr ""
+
+msgid "Update"
+msgstr ""
+
+msgid "Upload File (.m3u / .txt)"
+msgstr ""
+
+msgid "Valid Multicast"
+msgstr ""
+

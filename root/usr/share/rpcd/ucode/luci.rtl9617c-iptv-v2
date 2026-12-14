@@ -64,25 +64,55 @@ return {
 			}
 		},
 		export_m3u: {
-			args: { mode: 'http' },
+			args: { mode: 'http', format: 'm3u' },
 			call: function(req) {
 				let u = cursor();
 				let cfg = iptv.load_config(u);
 				let mode = (req.args.mode == 'mcast') ? 'mcast' : 'http';
-				let m3u = iptv.generate_m3u(cfg.channels, {
+				let fmt = (req.args.format == 'txt') ? 'txt' : 'm3u';
+				let opts = {
 					mode: mode,
 					host: cfg.env.lan_ip,
 					port: cfg.http_proxy.port,
 					backend: cfg.http_proxy.backend,
 					token: cfg.http_proxy.r2h_token,
 					default_fcc: cfg.http_proxy.default_fcc
-				});
+				};
+				let out = (fmt == 'txt')
+					? iptv.generate_txt(cfg.channels, opts)
+					: iptv.generate_m3u(cfg.channels, opts);
 				return {
 					ok: true,
 					mode: mode,
+					format: fmt,
 					count: length(cfg.channels),
-					content: m3u
+					content: out
 				};
+			}
+		},
+		preview_import_channels: {
+			args: {
+				content: '',
+				url: '',
+				channels: [],
+				mode: 'merge',
+				default_category: 'IPTV'
+			},
+			call: function(req) {
+				let u = cursor();
+				let a = req.args || {};
+				let payload = {
+					mode: a.mode || 'merge',
+					default_category: a.default_category || 'IPTV',
+					dry_run: true
+				};
+				if (type(a.channels) == 'array' && length(a.channels) > 0)
+					payload.channels = a.channels;
+				else if (a.url && a.url != '')
+					payload.url = a.url;
+				else if (a.content && a.content != '')
+					payload.content = a.content;
+				return iptv.import_channels(u, payload);
 			}
 		},
 		preview_opt60: {
@@ -184,6 +214,74 @@ return {
 			call: function(req) {
 				let u = cursor();
 				return iptv.delete_channel(u, req.args.id);
+			}
+		},
+		import_channels: {
+			args: {
+				content: '',
+				url: '',
+				channels: [],
+				mode: 'merge',
+				default_category: 'IPTV',
+				finalize: true
+			},
+			call: function(req) {
+				let u = cursor();
+				let a = req.args || {};
+				let payload = {
+					mode: a.mode || 'merge',
+					default_category: a.default_category || 'IPTV',
+					dry_run: false,
+					finalize: (a.finalize !== false)
+				};
+				if (type(a.channels) == 'array' && (length(a.channels) > 0 || payload.mode == 'replace'))
+					payload.channels = a.channels;
+				else if (a.url && a.url != '')
+					payload.url = a.url;
+				else if (a.content && a.content != '')
+					payload.content = a.content;
+				let res = iptv.import_channels(u, payload);
+				if (res.ok && payload.finalize) {
+					let cfg = iptv.load_config(u);
+					if (cfg.uplink.mode == 'l3_fusion' && cfg.http_proxy.enabled &&
+					    cfg.http_proxy.backend == 'rtp2httpd' && cfg.http_proxy.external_m3u == '' &&
+					    access('/etc/init.d/rtp2httpd', 'x')) {
+						u.load('rtp2httpd');
+						if (u.get('rtp2httpd', 'iptv_v2')) {
+							if (res.total_saved > 0)
+								u.set('rtp2httpd', 'iptv_v2', 'external_m3u', 'file://' + iptv.PLAYLIST_MCAST_PATH);
+							else
+								u.delete('rtp2httpd', 'iptv_v2', 'external_m3u');
+							u.commit('rtp2httpd');
+						}
+						spawn_bg('flock -x /var/run/rtl9617c-iptv-v2-reload.lock /etc/init.d/rtp2httpd restart');
+					}
+				}
+				return res;
+			}
+		},
+		clear_channels: {
+			args: { category: '' },
+			call: function(req) {
+				let u = cursor();
+				let res = iptv.clear_channels(u, req.args.category || '');
+				if (res.ok && res.removed > 0) {
+					let cfg = iptv.load_config(u);
+					if (cfg.uplink.mode == 'l3_fusion' && cfg.http_proxy.enabled &&
+					    cfg.http_proxy.backend == 'rtp2httpd' && cfg.http_proxy.external_m3u == '' &&
+					    access('/etc/init.d/rtp2httpd', 'x')) {
+						u.load('rtp2httpd');
+						if (u.get('rtp2httpd', 'iptv_v2')) {
+							if (res.remaining > 0)
+								u.set('rtp2httpd', 'iptv_v2', 'external_m3u', 'file://' + iptv.PLAYLIST_MCAST_PATH);
+							else
+								u.delete('rtp2httpd', 'iptv_v2', 'external_m3u');
+							u.commit('rtp2httpd');
+						}
+						spawn_bg('flock -x /var/run/rtl9617c-iptv-v2-reload.lock /etc/init.d/rtp2httpd restart');
+					}
+				}
+				return res;
 			}
 		},
 		import_v1: {

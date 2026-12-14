@@ -560,10 +560,117 @@ html[data-argon-mode] .rtliptv label > input[type="radio"] {
 	cursor: pointer;
 }
 .rtliptv .ri-field input:focus,
-.rtliptv .ri-field select:focus {
+.rtliptv .ri-field select:focus,
+.rtliptv .ri-field textarea:focus {
 	outline: none;
 	border-color: var(--ri-accent-line);
 	box-shadow: 0 0 0 2px var(--ri-accent-soft);
+}
+.rtliptv .ri-field textarea {
+	width: 100%;
+	min-height: 136px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--ri-border-2);
+	background: var(--ri-surface);
+	color: var(--ri-text);
+	font-family: var(--ri-mono);
+	font-size: 12px;
+	line-height: 1.5;
+	resize: vertical;
+	box-sizing: border-box;
+}
+.rtliptv .ri-import-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.rtliptv .ri-import-tab,
+.rtliptv button.ri-import-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	min-height: 32px;
+	line-height: 1.3;
+	padding: 6px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--ri-border-2);
+	background: var(--ri-surface);
+	color: var(--ri-text);
+	font-size: 12.5px;
+	font-weight: 600;
+	cursor: pointer;
+	appearance: none;
+	-webkit-appearance: none;
+}
+.rtliptv .ri-import-tab.is-active,
+.rtliptv button.ri-import-tab.is-active {
+	border-color: var(--ri-accent-line);
+	background: var(--ri-accent-soft);
+	color: var(--ri-accent);
+}
+.rtliptv .ri-file-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 12px 14px;
+	border-radius: 8px;
+	border: 1px dashed var(--ri-border-2);
+	background: var(--ri-surface);
+	margin-bottom: 12px;
+}
+.rtliptv .ri-stat-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 12px 0;
+}
+.rtliptv .ri-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+.rtliptv .ri-toolbar-left {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	flex: 1 1 320px;
+}
+.rtliptv .ri-toolbar select,
+.rtliptv .ri-toolbar input[type="text"] {
+	min-height: 32px;
+	padding: 5px 10px;
+	border-radius: 7px;
+	border: 1px solid var(--ri-border-2);
+	background: var(--ri-surface);
+	color: var(--ri-text);
+	font-size: 12.5px;
+}
+.rtliptv .ri-toolbar input[type="text"] {
+	flex: 1 1 180px;
+	min-width: 150px;
+}
+.rtliptv .ri-scroll-table {
+	max-height: 460px;
+	overflow-y: auto;
+}
+.rtliptv .ri-preview-table {
+	max-height: 240px;
+	overflow-y: auto;
+	margin-top: 8px;
+}
+.rtliptv .ri-scroll-table table.ri-table thead th,
+.rtliptv .ri-preview-table table.ri-table thead th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
 }
 .rtliptv .ri-help {
 	font-size: 11.5px;

@@ -1194,3 +1194,196 @@ msgstr "二层桥接模式不可与宽带 VLAN 相同；三层融合模式可复
 
 msgid "Direct LAN port bypasses L2FE completely (reads real hardware LDPID from board DT, e.g. PT1500 2.5G LAN1 = LDPID 6)."
 msgstr "直出物理 LAN 口完全旁路 L2FE 交换引擎（自动从设备树读取真实硬件 LDPID，如 PT1500 2.5G LAN1 为 LDPID 6）。"
+
+msgid "All Categories"
+msgstr "全部分组"
+
+msgid "Auto-extracts multicast groups from rtp://, udp://@, igmp://, udpxy/msd/rtp2httpd HTTP links, and per-channel ?fcc= servers. Non-multicast links are safely skipped."
+msgstr "自动从 rtp://、udp://@、igmp://、udpxy/msd/rtp2httpd 代理链接及单频道 ?fcc= 中提取组播源；非组播链接将自动跳过。"
+
+msgid "Batch Import"
+msgstr "批量导入"
+
+msgid "Batch Import Channel Sources"
+msgstr "批量导入频道节目源"
+
+msgid "Batch import M3U/M3U8, DIYP TXT, CSV, or udpxy playlists, subscribe over LAN, and export HTTP Unicast or Raw Multicast lists."
+msgstr "支持批量导入 M3U/M3U8、DIYP TXT、CSV 或 udpxy 节目单，支持局域网订阅及一键导出 HTTP 单播或原始组播列表。"
+
+msgid "Batch import complete: %d added, %d updated, %d skipped (total %d saved)."
+msgstr "批量导入完成：新增 %d 条、更新 %d 条、跳过 %d 条（当前共保存 %d 条频道）。"
+
+msgid "Batch import failed"
+msgstr "批量导入失败"
+
+msgid "Capped at 500 channels"
+msgstr "已达 500 条频道上限"
+
+msgid "Channel FCC"
+msgstr "频道 FCC"
+
+msgid "Channel FCC (Optional)"
+msgstr "频道独立 FCC（可选）"
+
+msgid "Clear All"
+msgstr "清空全部"
+
+msgid "Clear Category"
+msgstr "清空当前分组"
+
+msgid "Clear all %d saved channels?"
+msgstr "确定要清空全部 %d 条已保存频道吗？"
+
+msgid "Cleared %d saved channels."
+msgstr "已清空 %d 条保存的频道。"
+
+msgid "Close"
+msgstr "收起"
+
+msgid "Confirm Batch Import"
+msgstr "确认批量导入"
+
+msgid "Delete all %d channels in category \"%s\"?"
+msgstr "确定要删除分组「%s」中的全部 %d 条频道吗？"
+
+msgid "Duplicates"
+msgstr "重复已去重"
+
+msgid "Export HTTP .txt"
+msgstr "导出 HTTP .txt"
+
+msgid "Failed to import playlist."
+msgstr "导入节目单失败。"
+
+msgid "Failed to preview playlist URL."
+msgstr "预览远程节目单失败。"
+
+msgid "Fallback Category"
+msgstr "默认分组"
+
+msgid "Fetch from URL"
+msgstr "远程 URL 拉取"
+
+msgid "Fetched directly by the router (15s timeout, up to 1 MiB). Supports M3U/M3U8, DIYP TXT, and CSV playlists."
+msgstr "由路由器直接拉取（15 秒超时，最大 1 MiB），支持 M3U/M3U8、DIYP TXT 与 CSV 节目单。"
+
+msgid "Fetching and importing remote playlist..."
+msgstr "正在拉取并导入远程节目单..."
+
+msgid "Fetching playlist preview..."
+msgstr "正在拉取并解析预览..."
+
+msgid "File exceeds 4 MiB limit."
+msgstr "文件大小超过 4 MiB 限制。"
+
+msgid "Format"
+msgstr "识别格式"
+
+msgid "Hide Batch Import"
+msgstr "收起批量导入"
+
+msgid "Import Mode"
+msgstr "导入模式"
+
+msgid "Importing batch %d/%d..."
+msgstr "正在分片导入 %d/%d..."
+
+msgid "Importing..."
+msgstr "正在导入..."
+
+msgid "Invalid Lines"
+msgstr "无效行"
+
+msgid "LAN M3U Subscription"
+msgstr "局域网 M3U 订阅地址"
+
+msgid "LAN TXT Subscription (DIYP)"
+msgstr "局域网 TXT 订阅地址（DIYP）"
+
+msgid "M3U subscription URL copied"
+msgstr "已复制 M3U 订阅地址"
+
+msgid "Merge & Update Matching Multicast"
+msgstr "合并并更新同组播地址频道"
+
+msgid "Merge (Keep Existing, Skip Duplicates)"
+msgstr "合并新增（保留现有、跳过重复）"
+
+msgid "New"
+msgstr "将新增"
+
+msgid "No channels match the current category or search filter."
+msgstr "当前分组或搜索条件下无匹配频道。"
+
+msgid "No saved channels yet. Use Batch Import or Add Channel above to manage your playlist."
+msgstr "暂无已保存频道。点击上方「批量导入」或手工添加频道即可生成订阅与导出列表。"
+
+msgid "No valid IPv4 multicast channels (224.0.0.0/4) found in the playlist."
+msgstr "节目单中未解析到有效的 IPv4 组播频道（224.0.0.0/4）。"
+
+msgid "No valid IPv4 multicast channels (224.0.0.0/4) found to import."
+msgstr "未找到可导入的有效 IPv4 组播频道（224.0.0.0/4）。"
+
+msgid "Non-Multicast Ignored"
+msgstr "忽略非组播"
+
+msgid "Parse & Preview"
+msgstr "解析预览"
+
+msgid "Paste M3U / DIYP TXT / udpxy / Multicast List"
+msgstr "粘贴 M3U / DIYP TXT / udpxy / 组播节目单"
+
+msgid "Paste Playlist Text"
+msgstr "粘贴节目单文本"
+
+msgid "Please enter a playlist URL (http:// or https://)."
+msgstr "请输入有效的节目单链接（http:// 或 https://）。"
+
+msgid "Please upload a playlist file or paste channel list text first."
+msgstr "请先上传节目单文件或粘贴频道列表文本。"
+
+msgid "Remote Playlist URL (http:// or https://)"
+msgstr "远程节目单 URL（http:// 或 https://）"
+
+msgid "Removed %d channels from \"%s\"."
+msgstr "已从分组「%s」删除 %d 条频道。"
+
+msgid "Replace All Saved Channels"
+msgstr "清空现有并全部替换"
+
+msgid "Replace all existing saved channels with %d imported channels?"
+msgstr "确定要清空现有频道并替换为本次解析的 %d 条频道吗？"
+
+msgid "Replace all existing saved channels with the imported playlist?"
+msgstr "确定要清空现有频道并替换为远程节目单中的频道吗？"
+
+msgid "Saved Channels & Batch Import"
+msgstr "频道节目源管理与批量导入"
+
+msgid "Search channel name or multicast IP..."
+msgstr "搜索频道名称、分组或组播 IP..."
+
+msgid "Showing first %d of %d parsed multicast channels."
+msgstr "仅预览前 %d 条（共解析 %d 条组播频道）。"
+
+msgid "Skip Existing"
+msgstr "跳过已存在"
+
+msgid "Supports .m3u, .m3u8, DIYP/TVBox .txt, and .csv (auto-detects UTF-8 / GBK)."
+msgstr "支持 .m3u、.m3u8、DIYP/TVBox .txt 与 .csv（自动识别 UTF-8 / GBK 编码）。"
+
+msgid "TXT subscription URL copied"
+msgstr "已复制 TXT 订阅地址"
+
+msgid "Up to 500 saved multicast channels · chunked upload safe for large files"
+msgstr "最多保存 500 条组播频道 · 自动分片上传，大文件不超限"
+
+msgid "Update"
+msgstr "将更新"
+
+msgid "Upload File (.m3u / .txt)"
+msgstr "上传本地文件（.m3u / .txt）"
+
+msgid "Valid Multicast"
+msgstr "有效组播"
+

@@ -2,12 +2,16 @@
 // Core ucode engine for RTL9617C IPTV v2 Fusion (L2/L3 HW + HTTP Unicast + PE 0-CPU M2U).
 'use strict';
 
-import { access, lsdir, popen, readfile, stat, writefile } from 'fs';
+import { access, lsdir, mkdir, popen, readfile, rename, stat, unlink, writefile } from 'fs';
 
 export const FE_DEBUG_DIR       = '/sys/kernel/debug/4f4300000.ethernet';
 export const PE_SYS_ROOT        = '/sys/kernel/rtl9617c_pe';
 export const MCAST_HW_PARAM     = '/sys/module/rtl9617c_ni/parameters/mcast_hw';
 export const STATE_DIR          = '/var/run/rtl9617c-iptv-v2';
+export const PLAYLIST_M3U_PATH  = STATE_DIR + '/playlist.m3u';
+export const PLAYLIST_TXT_PATH  = STATE_DIR + '/playlist.txt';
+export const PLAYLIST_MCAST_PATH = STATE_DIR + '/playlist-mcast.m3u';
+export const MAX_CHANNELS       = 500;
 export const MSD_STATUS_FILE    = '/var/run/rtl9617c-iptv-msd/status.json';
 export const MSD_FCC_PORT_RANGE = '32000-52063';
 export const M2U_CLS_SLOT_BASE  = 80;
@@ -200,6 +204,28 @@ export function valid_m3u_url(val) {
 	if (!match(s, /^(https?|file):\/\/[^\s"'<>`]+$/))
 		return null;
 	return s;
+}
+
+export function valid_http_url(val, max_len) {
+	let s = trim('' + (val ?? ''));
+	if (s == '')
+		return '';
+	let cap = max_len || 512;
+	if (length(s) > cap)
+		return null;
+	if (!match(s, /^https?:\/\/[^\s"'<>`\\]+$/))
+		return null;
+	return s;
+}
+
+export function utf8_truncate(val, max_bytes) {
+	let s = '' + (val ?? '');
+	if (length(s) <= max_bytes)
+		return s;
+	let n = max_bytes;
+	while (n > 0 && (ord(s, n) & 0xc0) == 0x80)
+		n--;
+	return substr(s, 0, n);
 }
 
 export function clamp_int(v, lo, hi, def) {
@@ -781,16 +807,390 @@ export function generate_m3u(channels, opts) {
 		let grp = trim('' + (ch.category || 'IPTV'));
 		let title = trim('' + (ch.name || (ch.group_ip + ':' + ch.group_port)));
 		let proto = (ch.proto == 'udp') ? 'udp' : 'rtp';
-		push(lines, sprintf('#EXTINF:-1 group-title="%s",%s',
-			replace(grp, /["\r\n]/g, ''),
+		let fcc = valid_ip_port(ch.fcc || '') || '';
+		let logo = valid_http_url(ch.logo || '', 256) || '';
+		let tvg_name = trim('' + (ch.tvg_name || ''));
+		let attrs = [];
+		if (tvg_name != '')
+			push(attrs, sprintf('tvg-name="%s"', replace(tvg_name, /["\r\n]/g, '')));
+		if (logo != '')
+			push(attrs, sprintf('tvg-logo="%s"', replace(logo, /["\r\n]/g, '')));
+		push(attrs, sprintf('group-title="%s"', replace(grp, /["\r\n]/g, '')));
+		push(lines, sprintf('#EXTINF:-1 %s,%s',
+			join(' ', attrs),
 			replace(title, /[\r\n]/g, '')));
 		if (mode == 'mcast') {
-			push(lines, sprintf('%s://%s:%d', proto, ch.group_ip, +ch.group_port));
+			let murl = sprintf('%s://%s:%d', proto, ch.group_ip, +ch.group_port);
+			if (fcc != '')
+				murl += '?fcc=' + fcc;
+			push(lines, murl);
 		} else {
-			push(lines, build_proxy_url(host, port, proto, ch.group_ip, +ch.group_port, backend, token, default_fcc));
+			let eff_fcc = fcc != '' ? fcc : default_fcc;
+			push(lines, build_proxy_url(host, port, proto, ch.group_ip, +ch.group_port, backend, token, eff_fcc));
 		}
 	}
 	return join('\n', lines) + '\n';
+}
+
+export function generate_txt(channels, opts) {
+	let o = opts || {};
+	let mode = o.mode || 'http'; /* 'http' or 'mcast' */
+	let host = o.host || '192.168.1.1';
+	let port = o.port || 5140;
+	let backend = o.backend || 'rtl9617c_msd';
+	let token = o.token || '';
+	let default_fcc = o.default_fcc || '';
+	let groups = {};
+	let order = [];
+	for (let ch in (channels || [])) {
+		if (!ch || !valid_mcast_ipv4(ch.group_ip) || !valid_port(ch.group_port, false))
+			continue;
+		let grp = replace(trim('' + (ch.category || 'IPTV')), /[\r\n,]/g, '') || 'IPTV';
+		let title = replace(trim('' + (ch.name || (ch.group_ip + ':' + ch.group_port))), /[\r\n,]/g, '');
+		let proto = (ch.proto == 'udp') ? 'udp' : 'rtp';
+		let fcc = valid_ip_port(ch.fcc || '') || '';
+		let url;
+		if (mode == 'mcast') {
+			url = sprintf('%s://%s:%d', proto, ch.group_ip, +ch.group_port);
+			if (fcc != '')
+				url += '?fcc=' + fcc;
+		} else {
+			let eff_fcc = fcc != '' ? fcc : default_fcc;
+			url = build_proxy_url(host, port, proto, ch.group_ip, +ch.group_port, backend, token, eff_fcc);
+		}
+		if (!(grp in groups)) {
+			groups[grp] = [];
+			push(order, grp);
+		}
+		push(groups[grp], title + ',' + url);
+	}
+	let lines = [];
+	for (let grp in order) {
+		push(lines, grp + ',#genre#');
+		for (let item in groups[grp])
+			push(lines, item);
+	}
+	return length(lines) > 0 ? (join('\n', lines) + '\n') : '';
+}
+
+export function parse_mcast_source_url(raw_url) {
+	let s = trim('' + (raw_url ?? ''));
+	if (s == '')
+		return null;
+	/* Strip DIYP/TVBox source remark suffix ($...) */
+	let d_idx = index(s, '$');
+	if (d_idx >= 0)
+		s = trim(substr(s, 0, d_idx));
+	if (s == '')
+		return null;
+
+	let q_idx = index(s, '?');
+	let query = q_idx >= 0 ? substr(s, q_idx + 1) : '';
+	let base = q_idx >= 0 ? substr(s, 0, q_idx) : s;
+
+	let fcc = '';
+	if (query != '') {
+		let fm = match(query, /(^|&)fcc=([^&]+)/i);
+		if (fm) {
+			let fv = replace(replace(fm[2], /%3[aA]/g, ':'), /%2[fF]/g, '/');
+			let vf = valid_ip_port(fv);
+			if (vf && vf != '')
+				fcc = vf;
+		}
+	}
+
+	let proto = null;
+	let ip = null;
+	let port_s = null;
+
+	let m = match(base, /^(rtp|udp|igmp):\/\/@?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):([0-9]+)\/?$/i);
+	if (m) {
+		proto = (lc(m[1]) == 'udp') ? 'udp' : 'rtp';
+		ip = m[2];
+		port_s = m[3];
+	} else {
+		m = match(base, /^https?:\/\/[^\/]+.*\/fcc\/([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+)\/@?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):([0-9]+)\/?$/i);
+		if (m) {
+			proto = 'rtp';
+			if (fcc == '') {
+				let vf = valid_ip_port(m[1]);
+				if (vf && vf != '')
+					fcc = vf;
+			}
+			ip = m[2];
+			port_s = m[3];
+		} else {
+			m = match(base, /^https?:\/\/[^\/]+.*\/(rtp|udp)\/@?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):([0-9]+)\/?$/i);
+			if (m) {
+				proto = lc(m[1]);
+				ip = m[2];
+				port_s = m[3];
+			} else {
+				m = match(base, /^@?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):([0-9]+)$/);
+				if (m) {
+					proto = 'rtp';
+					ip = m[1];
+					port_s = m[2];
+				}
+			}
+		}
+	}
+
+	if (!proto || !valid_mcast_ipv4(ip))
+		return null;
+	let port = valid_port(port_s, false);
+	if (port == null)
+		return null;
+	return {
+		proto: proto,
+		group_ip: ip,
+		group_port: port,
+		fcc: fcc
+	};
+}
+
+function parse_extinf_line(line) {
+	let rest = trim(substr(line, 8));
+	let in_q = false;
+	let split_at = -1;
+	for (let i = 0; i < length(rest); i++) {
+		let ch = substr(rest, i, 1);
+		if (ch == '"')
+			in_q = !in_q;
+		else if (ch == ',' && !in_q)
+			split_at = i;
+	}
+	let meta = split_at >= 0 ? substr(rest, 0, split_at) : rest;
+	let title = split_at >= 0 ? trim(substr(rest, split_at + 1)) : '';
+	let grp_m = match(meta, /group-title="([^"]*)"/i);
+	let tname_m = match(meta, /tvg-name="([^"]*)"/i);
+	let logo_m = match(meta, /tvg-logo="([^"]*)"/i);
+	let category = grp_m ? trim(grp_m[1]) : '';
+	let tvg_name = tname_m ? trim(tname_m[1]) : '';
+	let logo = logo_m ? (valid_http_url(logo_m[1], 256) || '') : '';
+	if (title == '' && tvg_name != '')
+		title = tvg_name;
+	return {
+		name: title,
+		category: category,
+		tvg_name: tvg_name,
+		logo: logo
+	};
+}
+
+function parse_multi_source_mcast(rhs) {
+	let parts = split(rhs, '#');
+	let saw_scheme = false;
+	for (let p in parts) {
+		let cand = trim(p);
+		if (cand == '')
+			continue;
+		let parsed = parse_mcast_source_url(cand);
+		if (parsed)
+			return { found: parsed, saw_scheme: true };
+		if (match(cand, /^[a-z][a-z0-9+.-]*:\/\//i))
+			saw_scheme = true;
+	}
+	return { found: null, saw_scheme: saw_scheme };
+}
+
+export function parse_playlist_text(raw_text, opts) {
+	let o = opts || {};
+	let def_cat = utf8_truncate(replace(trim('' + (o.default_category || 'IPTV')), /[\r\n"]/g, ''), 64) || 'IPTV';
+	let max_items = clamp_int(o.max_channels ?? MAX_CHANNELS, 1, MAX_CHANNELS, MAX_CHANNELS);
+	let txt = '' + (raw_text ?? '');
+	/* Strip UTF-8 BOM */
+	if (substr(txt, 0, 3) == '\xef\xbb\xbf')
+		txt = substr(txt, 3);
+	txt = replace(txt, /\r\n/g, '\n');
+	txt = replace(txt, /\r/g, '\n');
+
+	let channels = [];
+	let categories = [];
+	let seen_cat = {};
+	let seen_key = {};
+	let cur_group = def_cat;
+	let pending_extinf = null;
+	let pending_extgrp = '';
+	let saw_m3u = false;
+	let saw_txt = false;
+	let saw_csv = false;
+	let skipped_non_mcast = 0;
+	let skipped_invalid = 0;
+	let duplicates_in_input = 0;
+	let truncated = false;
+
+	function push_channel(name_raw, cat_raw, src, tvg_name_raw, logo_raw) {
+		let key = sprintf('%s|%s|%d', src.proto, src.group_ip, src.group_port);
+		if (key in seen_key) {
+			duplicates_in_input++;
+			return;
+		}
+		if (length(channels) >= max_items) {
+			truncated = true;
+			return;
+		}
+		seen_key[key] = true;
+		let clean_name = utf8_truncate(replace(trim('' + (name_raw ?? '')), /[\r\n]/g, ' '), 128);
+		if (clean_name == '')
+			clean_name = sprintf('%s:%d', src.group_ip, src.group_port);
+		let clean_cat = utf8_truncate(replace(trim('' + (cat_raw ?? '')), /[\r\n"]/g, ' '), 64) || def_cat;
+		let clean_tvg = utf8_truncate(replace(trim('' + (tvg_name_raw ?? '')), /[\r\n"]/g, ' '), 128);
+		let clean_logo = valid_http_url(logo_raw || '', 256) || '';
+		let clean_fcc = valid_ip_port(src.fcc || '') || '';
+		if (!(clean_cat in seen_cat)) {
+			seen_cat[clean_cat] = true;
+			push(categories, clean_cat);
+		}
+		let item = {
+			name: clean_name,
+			category: clean_cat,
+			proto: src.proto,
+			group_ip: src.group_ip,
+			group_port: src.group_port
+		};
+		if (clean_fcc != '')
+			item.fcc = clean_fcc;
+		if (clean_logo != '')
+			item.logo = clean_logo;
+		if (clean_tvg != '')
+			item.tvg_name = clean_tvg;
+		push(channels, item);
+	}
+
+	for (let raw_line in split(txt, '\n')) {
+		let line = trim(raw_line);
+		if (line == '')
+			continue;
+		if (match(line, /^#EXTM3U\b/i)) {
+			saw_m3u = true;
+			continue;
+		}
+		if (match(line, /^#EXTINF:/i)) {
+			saw_m3u = true;
+			pending_extinf = parse_extinf_line(line);
+			continue;
+		}
+		if (match(line, /^#EXTGRP:/i)) {
+			saw_m3u = true;
+			pending_extgrp = trim(substr(line, 8));
+			continue;
+		}
+		if (substr(line, 0, 1) == '#' || substr(line, 0, 2) == '//')
+			continue;
+
+		if (pending_extinf != null) {
+			let mr = parse_multi_source_mcast(line);
+			if (mr.found) {
+				let cat = pending_extinf.category != '' ? pending_extinf.category : (pending_extgrp != '' ? pending_extgrp : def_cat);
+				push_channel(pending_extinf.name, cat, mr.found, pending_extinf.tvg_name, pending_extinf.logo);
+			} else if (mr.saw_scheme) {
+				skipped_non_mcast++;
+			} else {
+				skipped_invalid++;
+			}
+			pending_extinf = null;
+			pending_extgrp = '';
+			continue;
+		}
+
+		/* DIYP / TVBox group heading: <group>,#genre# */
+		let gm = match(line, /^(.+)(,|，)[ \t]*#genre#[ \t]*$/i);
+		if (gm) {
+			saw_txt = true;
+			let gname = utf8_truncate(replace(trim(gm[1]), /[\r\n"]/g, ' '), 64);
+			cur_group = gname != '' ? gname : def_cat;
+			continue;
+		}
+
+		/* Skip CSV header row */
+		if (match(line, /^name\s*,\s*category\s*,/i)) {
+			saw_csv = true;
+			continue;
+		}
+
+		/* Bare URL or bare IP:PORT without comma prefix */
+		if (match(line, /^(https?|rtp|udp|igmp):\/\//i) || match(line, /^@?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+/)) {
+			let mr = parse_multi_source_mcast(line);
+			if (mr.found)
+				push_channel('', cur_group, mr.found, '', '');
+			else if (mr.saw_scheme)
+				skipped_non_mcast++;
+			else
+				skipped_invalid++;
+			continue;
+		}
+
+		/* Structured CSV: name,category,proto,ip,port[,fcc] OR name,category,url */
+		let cols = split(line, ',');
+		if ((length(cols) == 5 || length(cols) == 6) &&
+		    match(lc(trim(cols[2])), /^(rtp|udp|igmp)$/) &&
+		    valid_mcast_ipv4(trim(cols[3])) &&
+		    valid_port(trim(cols[4]), false) != null) {
+			saw_csv = true;
+			let c_fcc = (length(cols) == 6) ? (valid_ip_port(trim(cols[5])) || '') : '';
+			push_channel(cols[0], cols[1], {
+				proto: lc(trim(cols[2])) == 'udp' ? 'udp' : 'rtp',
+				group_ip: trim(cols[3]),
+				group_port: valid_port(trim(cols[4]), false),
+				fcc: c_fcc
+			}, '', '');
+			continue;
+		}
+		if (length(cols) == 3) {
+			let mr3 = parse_multi_source_mcast(trim(cols[2]));
+			if (mr3.found) {
+				saw_csv = true;
+				push_channel(cols[0], cols[1], mr3.found, '', '');
+				continue;
+			}
+		}
+
+		/* DIYP / TVBox TXT: <name>,<url1>[#<url2>...] (half-width or full-width comma) */
+		let c_pos = index(line, ',');
+		let fc_pos = index(line, '，');
+		let sep_pos = -1;
+		let sep_len = 1;
+		if (c_pos >= 0 && (fc_pos < 0 || c_pos < fc_pos)) {
+			sep_pos = c_pos;
+			sep_len = 1;
+		} else if (fc_pos >= 0) {
+			sep_pos = fc_pos;
+			sep_len = length('，');
+		}
+		if (sep_pos > 0) {
+			let ch_name = trim(substr(line, 0, sep_pos));
+			let rhs = trim(substr(line, sep_pos + sep_len));
+			let mr = parse_multi_source_mcast(rhs);
+			if (mr.found) {
+				saw_txt = true;
+				push_channel(ch_name, cur_group, mr.found, '', '');
+			} else if (mr.saw_scheme) {
+				saw_txt = true;
+				skipped_non_mcast++;
+			} else {
+				skipped_invalid++;
+			}
+			continue;
+		}
+
+		skipped_invalid++;
+	}
+
+	let fmt_cnt = (saw_m3u ? 1 : 0) + (saw_txt ? 1 : 0) + (saw_csv ? 1 : 0);
+	let fmt = fmt_cnt > 1 ? 'mixed' : (saw_m3u ? 'm3u' : (saw_txt ? 'txt' : (saw_csv ? 'csv' : 'plain')));
+
+	return {
+		ok: true,
+		format: fmt,
+		channels: channels,
+		categories: categories,
+		parsed_count: length(channels),
+		skipped_non_mcast: skipped_non_mcast,
+		skipped_invalid: skipped_invalid,
+		duplicates_in_input: duplicates_in_input,
+		truncated: truncated
+	};
 }
 
 export function parse_neighbors_raw(arp_raw, leases_raw, fdb_raw, port_map, brctl_raw, port_no_map) {
@@ -1025,14 +1425,21 @@ export function load_config(u) {
 
 	let channels = [];
 	u.foreach('rtl9617c_iptv_v2', 'channel', function(s) {
-		push(channels, {
+		let item = {
 			id: s['.name'],
 			name: s.name || '',
 			category: s.category || 'IPTV',
 			proto: s.proto == 'udp' ? 'udp' : 'rtp',
 			group_ip: s.group_ip || '',
 			group_port: int(s.group_port || 0)
-		});
+		};
+		if (s.fcc && s.fcc != '')
+			item.fcc = s.fcc;
+		if (s.logo && s.logo != '')
+			item.logo = s.logo;
+		if (s.tvg_name && s.tvg_name != '')
+			item.tvg_name = s.tvg_name;
+		push(channels, item);
 	});
 
 	let wan_dev = u.get('network', 'wan', 'device') || '';
@@ -1970,8 +2377,11 @@ export function apply_uplink_and_proxy(u, payload) {
 					u.delete('rtp2httpd', 'iptv_v2', 'r2h_token');
 				u.set('rtp2httpd', 'iptv_v2', 'player_page_path', player_path);
 				u.set('rtp2httpd', 'iptv_v2', 'status_page_path', status_path);
-				if (ext_m3u != '') {
-					u.set('rtp2httpd', 'iptv_v2', 'external_m3u', ext_m3u);
+				let has_saved_ch = false;
+				u.foreach('rtl9617c_iptv_v2', 'channel', function() { has_saved_ch = true; });
+				let eff_ext_m3u = ext_m3u != '' ? ext_m3u : (has_saved_ch ? ('file://' + PLAYLIST_MCAST_PATH) : '');
+				if (eff_ext_m3u != '') {
+					u.set('rtp2httpd', 'iptv_v2', 'external_m3u', eff_ext_m3u);
 					u.set('rtp2httpd', 'iptv_v2', 'external_m3u_update_interval', '' + clamp_int(eff_px.external_m3u_update_interval, 0, 86400, 7200));
 					u.set('rtp2httpd', 'iptv_v2', 'use_relative_path_in_m3u', eff_px.use_relative_path_in_m3u ? '1' : '0');
 				} else {
@@ -2151,6 +2561,8 @@ export function apply_uplink_and_proxy(u, payload) {
 	if (qos_v2_changed)
 		u.commit('rtl9617c_qos_v2');
 
+	sync_runtime_playlists(u);
+
 	return {
 		ok: true,
 		mode: mode,
@@ -2252,37 +2664,163 @@ export function delete_m2u_rule(u, sid) {
 	return { ok: true };
 }
 
-export function save_channel(u, ch) {
+function write_atomic(path, content) {
+	let tmp = path + '.tmp';
+	if (writefile(tmp, content) == null)
+		return false;
+	return rename(tmp, path) === true;
+}
+
+export function sync_runtime_playlists(u) {
+	if (!u || type(u.get_all) != 'function')
+		return false;
+	if (!access(STATE_DIR, 'r'))
+		mkdir(STATE_DIR, 0o755);
+	let cfg = load_config(u);
+	let http_opts = {
+		mode: 'http',
+		host: cfg.env.lan_ip,
+		port: cfg.http_proxy.port,
+		backend: cfg.http_proxy.backend,
+		token: cfg.http_proxy.r2h_token,
+		default_fcc: cfg.http_proxy.default_fcc
+	};
+	write_atomic(PLAYLIST_M3U_PATH, generate_m3u(cfg.channels, http_opts));
+	write_atomic(PLAYLIST_TXT_PATH, generate_txt(cfg.channels, http_opts));
+	write_atomic(PLAYLIST_MCAST_PATH, generate_m3u(cfg.channels, { mode: 'mcast' }));
+	return true;
+}
+
+export function fetch_playlist_url(raw_url) {
+	let url = valid_http_url(raw_url, 1024);
+	if (!url || url == '')
+		return { ok: false, error: 'Playlist URL must be a valid http:// or https:// URL' };
+	let tmp = sprintf('/tmp/iptv-v2-fetch-%d.tmp', time());
+	let cmd = null;
+	if (access('/bin/uclient-fetch', 'x'))
+		cmd = ['/bin/uclient-fetch', '-q', '-T', '15', '--no-check-certificate', '-O', tmp, url];
+	else if (access('/usr/bin/uclient-fetch', 'x'))
+		cmd = ['/usr/bin/uclient-fetch', '-q', '-T', '15', '--no-check-certificate', '-O', tmp, url];
+	else if (access('/usr/bin/curl', 'x'))
+		cmd = ['/usr/bin/curl', '-fsSL', '--max-time', '15', '--max-filesize', '1048576', '-o', tmp, url];
+	else if (access('/usr/bin/wget', 'x'))
+		cmd = ['/usr/bin/wget', '-q', '-T', '15', '--no-check-certificate', '-O', tmp, url];
+	else
+		return { ok: false, error: 'No HTTP client (uclient-fetch / curl / wget) found on router' };
+
+	let rc = system(cmd);
+	if (rc != 0) {
+		unlink(tmp);
+		return { ok: false, error: sprintf('Failed to fetch playlist URL (exit code %d)', rc) };
+	}
+	let st = stat(tmp);
+	if (!st || st.size == null) {
+		unlink(tmp);
+		return { ok: false, error: 'Downloaded playlist file is unreadable' };
+	}
+	if (st.size > 1048576) {
+		unlink(tmp);
+		return { ok: false, error: 'Downloaded playlist exceeds 1 MiB safety limit' };
+	}
+	let data = readfile(tmp);
+	unlink(tmp);
+	if (data == null || trim(data) == '')
+		return { ok: false, error: 'Downloaded playlist is empty' };
+	return { ok: true, content: data, size: st.size };
+}
+
+function normalize_channel_input(ch, def_cat) {
 	if (type(ch) != 'object')
 		return { ok: false, error: 'Invalid channel object' };
 	let group_ip = trim('' + (ch.group_ip ?? ''));
+	let group_port = valid_port(ch.group_port, false);
+	let proto = (ch.proto == 'udp') ? 'udp' : 'rtp';
+	let fcc_raw = trim('' + (ch.fcc ?? ''));
+	/* Allow supplying a raw URL in ch.url as convenience */
+	if ((group_ip == '' || group_port == null) && ch.url) {
+		let parsed = parse_mcast_source_url(ch.url);
+		if (parsed) {
+			proto = parsed.proto;
+			group_ip = parsed.group_ip;
+			group_port = parsed.group_port;
+			if (fcc_raw == '' && parsed.fcc != '')
+				fcc_raw = parsed.fcc;
+		}
+	}
 	if (!valid_mcast_ipv4(group_ip))
 		return { ok: false, error: 'Channel multicast IP must be in 224.0.0.0/4' };
-	let group_port = valid_port(ch.group_port, false);
 	if (group_port == null)
 		return { ok: false, error: 'Channel UDP port must be 1-65535' };
-	let name = trim('' + (ch.name ?? ''));
-	if (name == '' || length(name) > 64)
-		return { ok: false, error: 'Channel name is required (max 64 chars)' };
-	let category = trim('' + (ch.category ?? 'IPTV'));
-	if (length(category) > 32)
-		category = substr(category, 0, 32);
-	let proto = (ch.proto == 'udp') ? 'udp' : 'rtp';
+	let name = utf8_truncate(replace(trim('' + (ch.name ?? '')), /[\r\n]/g, ' '), 128);
+	if (name == '')
+		return { ok: false, error: 'Channel name is required' };
+	let category = utf8_truncate(replace(trim('' + (ch.category ?? (def_cat || 'IPTV'))), /[\r\n"]/g, ' '), 64) || (def_cat || 'IPTV');
+	let fcc = '';
+	if (fcc_raw != '') {
+		let vf = valid_ip_port(fcc_raw);
+		if (vf == null)
+			return { ok: false, error: 'Channel FCC server must be a valid unicast IP:PORT' };
+		fcc = vf;
+	}
+	let logo = '';
+	if (ch.logo && trim('' + ch.logo) != '')
+		logo = valid_http_url(ch.logo, 256) || '';
+	let tvg_name = utf8_truncate(replace(trim('' + (ch.tvg_name ?? '')), /[\r\n"]/g, ' '), 128);
+	return {
+		ok: true,
+		channel: {
+			name: name,
+			category: category,
+			proto: proto,
+			group_ip: group_ip,
+			group_port: group_port,
+			fcc: fcc,
+			logo: logo,
+			tvg_name: tvg_name
+		}
+	};
+}
+
+function write_channel_uci(u, sid, c) {
+	u.set('rtl9617c_iptv_v2', sid, 'channel');
+	u.set('rtl9617c_iptv_v2', sid, 'name', c.name);
+	u.set('rtl9617c_iptv_v2', sid, 'category', c.category || 'IPTV');
+	u.set('rtl9617c_iptv_v2', sid, 'proto', c.proto);
+	u.set('rtl9617c_iptv_v2', sid, 'group_ip', c.group_ip);
+	u.set('rtl9617c_iptv_v2', sid, 'group_port', '' + c.group_port);
+	if (c.fcc && c.fcc != '')
+		u.set('rtl9617c_iptv_v2', sid, 'fcc', c.fcc);
+	else
+		u.delete('rtl9617c_iptv_v2', sid, 'fcc');
+	if (c.logo && c.logo != '')
+		u.set('rtl9617c_iptv_v2', sid, 'logo', c.logo);
+	else
+		u.delete('rtl9617c_iptv_v2', sid, 'logo');
+	if (c.tvg_name && c.tvg_name != '')
+		u.set('rtl9617c_iptv_v2', sid, 'tvg_name', c.tvg_name);
+	else
+		u.delete('rtl9617c_iptv_v2', sid, 'tvg_name');
+}
+
+export function save_channel(u, ch) {
+	let nc = normalize_channel_input(ch, 'IPTV');
+	if (!nc.ok)
+		return nc;
+	let c = nc.channel;
 	u.load('rtl9617c_iptv_v2');
 	let sid = ch.id && match('' + ch.id, /^[A-Za-z0-9_]+$/) ? ('' + ch.id) : null;
 	if (!sid) {
+		let cnt = 0;
+		u.foreach('rtl9617c_iptv_v2', 'channel', function() { cnt++; });
+		if (cnt >= MAX_CHANNELS)
+			return { ok: false, error: sprintf('Maximum %d channels reached', MAX_CHANNELS) };
 		sid = alloc_named_section(u, 'rtl9617c_iptv_v2', 'channel', 'ch_');
 		if (!sid)
 			return { ok: false, error: 'Failed to allocate channel ID' };
-	} else {
-		u.set('rtl9617c_iptv_v2', sid, 'channel');
 	}
-	u.set('rtl9617c_iptv_v2', sid, 'name', name);
-	u.set('rtl9617c_iptv_v2', sid, 'category', category || 'IPTV');
-	u.set('rtl9617c_iptv_v2', sid, 'proto', proto);
-	u.set('rtl9617c_iptv_v2', sid, 'group_ip', group_ip);
-	u.set('rtl9617c_iptv_v2', sid, 'group_port', '' + group_port);
+	write_channel_uci(u, sid, c);
 	u.commit('rtl9617c_iptv_v2');
+	sync_runtime_playlists(u);
 	return { ok: true, id: sid };
 }
 
@@ -2294,5 +2832,209 @@ export function delete_channel(u, sid) {
 		return { ok: false, error: 'Channel not found' };
 	u.delete('rtl9617c_iptv_v2', sid);
 	u.commit('rtl9617c_iptv_v2');
+	sync_runtime_playlists(u);
 	return { ok: true };
+}
+
+export function clear_channels(u, category) {
+	let target_cat = trim('' + (category ?? ''));
+	u.load('rtl9617c_iptv_v2');
+	let to_del = [];
+	let remaining = 0;
+	u.foreach('rtl9617c_iptv_v2', 'channel', function(s) {
+		let cat = trim('' + (s.category || 'IPTV'));
+		if (target_cat == '' || cat == target_cat)
+			push(to_del, s['.name']);
+		else
+			remaining++;
+	});
+	for (let sid in to_del)
+		u.delete('rtl9617c_iptv_v2', sid);
+	if (length(to_del) > 0)
+		u.commit('rtl9617c_iptv_v2');
+	sync_runtime_playlists(u);
+	return {
+		ok: true,
+		removed: length(to_del),
+		remaining: remaining
+	};
+}
+
+export function import_channels(u, req) {
+	let r = (type(req) == 'object') ? req : {};
+	let mode = trim('' + (r.mode || 'merge'));
+	if (index(['merge', 'update', 'replace'], mode) < 0)
+		return { ok: false, error: 'Invalid import mode (expected merge, update, or replace)' };
+	let def_cat = utf8_truncate(replace(trim('' + (r.default_category || 'IPTV')), /[\r\n"]/g, ' '), 64) || 'IPTV';
+	let dry_run = !!r.dry_run;
+
+	let parsed = null;
+	if (type(r.channels) == 'array') {
+		let chs = [];
+		let cats = [];
+		let seen_cat = {};
+		let seen_key = {};
+		let skipped_invalid = 0;
+		let duplicates_in_input = 0;
+		let truncated = false;
+		for (let raw_item in r.channels) {
+			let nc = normalize_channel_input(raw_item, def_cat);
+			if (!nc.ok) {
+				skipped_invalid++;
+				continue;
+			}
+			let c = nc.channel;
+			let key = sprintf('%s|%s|%d', c.proto, c.group_ip, c.group_port);
+			if (key in seen_key) {
+				duplicates_in_input++;
+				continue;
+			}
+			if (length(chs) >= MAX_CHANNELS) {
+				truncated = true;
+				continue;
+			}
+			seen_key[key] = true;
+			if (!(c.category in seen_cat)) {
+				seen_cat[c.category] = true;
+				push(cats, c.category);
+			}
+			push(chs, c);
+		}
+		parsed = {
+			ok: true,
+			format: 'list',
+			channels: chs,
+			categories: cats,
+			parsed_count: length(chs),
+			skipped_non_mcast: 0,
+			skipped_invalid: skipped_invalid,
+			duplicates_in_input: duplicates_in_input,
+			truncated: truncated
+		};
+	} else if (r.url && trim('' + r.url) != '') {
+		let fetched = fetch_playlist_url(r.url);
+		if (!fetched.ok)
+			return fetched;
+		parsed = parse_playlist_text(fetched.content, { default_category: def_cat });
+	} else if (r.content != null && trim('' + r.content) != '') {
+		parsed = parse_playlist_text('' + r.content, { default_category: def_cat });
+	} else {
+		return { ok: false, error: 'Provide playlist content, URL, or channels array to import' };
+	}
+
+	if (!parsed.ok)
+		return parsed;
+	if (length(parsed.channels) == 0 && mode != 'replace') {
+		return {
+			ok: false,
+			error: 'No valid IPv4 multicast channels (224.0.0.0/4) found in input',
+			format: parsed.format,
+			skipped_non_mcast: parsed.skipped_non_mcast,
+			skipped_invalid: parsed.skipped_invalid,
+			duplicates_in_input: parsed.duplicates_in_input
+		};
+	}
+
+	u.load('rtl9617c_iptv_v2');
+	let existing_by_key = {};
+	let existing_sids = [];
+	let used_sids = {};
+	u.foreach('rtl9617c_iptv_v2', 'channel', function(s) {
+		let sid = s['.name'];
+		used_sids[sid] = true;
+		push(existing_sids, sid);
+		let p = s.proto == 'udp' ? 'udp' : 'rtp';
+		let key = sprintf('%s|%s|%d', p, s.group_ip || '', int(s.group_port || 0));
+		if (!(key in existing_by_key))
+			existing_by_key[key] = sid;
+	});
+
+	let existing_count = length(existing_sids);
+	let to_add = [];
+	let to_update = [];
+	let skipped_existing = 0;
+	let truncated = !!parsed.truncated;
+	let capacity = (mode == 'replace') ? MAX_CHANNELS : (MAX_CHANNELS - existing_count);
+	if (capacity < 0)
+		capacity = 0;
+
+	for (let c in parsed.channels) {
+		let key = sprintf('%s|%s|%d', c.proto, c.group_ip, c.group_port);
+		if (mode != 'replace' && (key in existing_by_key)) {
+			if (mode == 'update')
+				push(to_update, { sid: existing_by_key[key], ch: c });
+			else
+				skipped_existing++;
+		} else {
+			if (length(to_add) < capacity)
+				push(to_add, c);
+			else
+				truncated = true;
+		}
+	}
+
+	if (dry_run) {
+		let preview = [];
+		let lim = length(parsed.channels) < 50 ? length(parsed.channels) : 50;
+		for (let i = 0; i < lim; i++)
+			push(preview, parsed.channels[i]);
+		return {
+			ok: true,
+			dry_run: true,
+			mode: mode,
+			format: parsed.format,
+			parsed_count: parsed.parsed_count,
+			to_add: length(to_add),
+			to_update: length(to_update),
+			skipped_existing: skipped_existing,
+			skipped_non_mcast: parsed.skipped_non_mcast,
+			skipped_invalid: parsed.skipped_invalid,
+			duplicates_in_input: parsed.duplicates_in_input,
+			existing_count: existing_count,
+			categories: parsed.categories,
+			truncated: truncated,
+			preview: preview
+		};
+	}
+
+	if (mode == 'replace') {
+		for (let sid in existing_sids)
+			u.delete('rtl9617c_iptv_v2', sid);
+		used_sids = {};
+		existing_count = 0;
+	}
+
+	for (let upd in to_update)
+		write_channel_uci(u, upd.sid, upd.ch);
+
+	let next_id = 1;
+	for (let c in to_add) {
+		while (used_sids['ch_' + next_id] && next_id <= 2048)
+			next_id++;
+		let sid = 'ch_' + next_id;
+		used_sids[sid] = true;
+		next_id++;
+		write_channel_uci(u, sid, c);
+	}
+
+	if (mode == 'replace' || length(to_add) > 0 || length(to_update) > 0)
+		u.commit('rtl9617c_iptv_v2');
+
+	if (r.finalize !== false)
+		sync_runtime_playlists(u);
+
+	return {
+		ok: true,
+		mode: mode,
+		format: parsed.format,
+		added: length(to_add),
+		updated: length(to_update),
+		skipped_existing: skipped_existing,
+		skipped_non_mcast: parsed.skipped_non_mcast,
+		skipped_invalid: parsed.skipped_invalid,
+		duplicates_in_input: parsed.duplicates_in_input,
+		total_saved: existing_count + length(to_add),
+		categories: parsed.categories,
+		truncated: truncated
+	};
 }

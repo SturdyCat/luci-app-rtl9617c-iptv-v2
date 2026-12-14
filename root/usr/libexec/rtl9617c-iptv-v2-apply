@@ -200,6 +200,7 @@ if (cmd == 'joiner_args') {
 if (cmd == 'apply' || cmd == 'boot') {
 	let cfg = iptv.load_config(u);
 	apply_kernel_sysctls(cfg);
+	iptv.sync_runtime_playlists(u);
 	let res = iptv.apply_pe_m2u_runtime(u);
 	print(sprintf('%J\n', res));
 	exit(0);
