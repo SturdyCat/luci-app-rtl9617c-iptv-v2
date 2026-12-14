@@ -95,16 +95,17 @@ return view.extend({
 
 		function renderTop() {
 			var mode = (state.config && state.config.uplink && state.config.uplink.mode) || 'off';
+			var hasL3 = !!(state.config && state.config.uplink && state.config.uplink.l3_enabled) || mode === 'l3_fusion' || mode === 'hybrid';
 			var bk = state.backends || {};
 			var px = form;
 			var msd = state.msd_status || null;
 			var nodes = [];
 
-			if (mode !== 'l3_fusion') {
+			if (!hasL3) {
 				nodes.push(E('div', { 'class': 'ri-banner is-warn' }, [
 					E('div', { 'class': 'ri-banner-body' }, [
-						E('div', { 'class': 'ri-banner-title' }, _('L3 Fusion Uplink Required')),
-						E('div', {}, _('HTTP/TCP Unicast Proxy requires "All-in-One L3 Fusion" mode on the Overview & Topology tab so the router has an L3 IPTV uplink interface.'))
+						E('div', { 'class': 'ri-banner-title' }, _('L3 Uplink Capability Required')),
+						E('div', {}, _('Enable "L3 Fusion & br-lan Unicast" on the Overview & Topology tab (standalone or combined with L2 STB passthrough in Hybrid mode) so the router has an L3 IPTV interface.'))
 					])
 				]));
 			}

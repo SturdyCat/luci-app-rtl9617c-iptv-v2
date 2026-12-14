@@ -484,6 +484,127 @@ let app_u = {
 let app_off = iptv.apply_uplink_and_proxy(app_u, { uplink: { mode: 'off' }, http_proxy: { enabled: false }, hw_m2u: { enabled: false } });
 assert_true('apply_off_no_ref_err', app_off && app_off.ok === true && app_off.mode == 'off');
 
+/* 10. Composable L2 + L3 Hybrid Mode (resolve_uplink_capabilities, resolve_runtime_devs, apply) */
+let c_off = iptv.resolve_uplink_capabilities({ mode: 'off' });
+assert_true('cap_off', c_off.ok && c_off.mode == 'off' && c_off.l2_mode == 'off' && !c_off.l3_enabled);
+
+let c_ded = iptv.resolve_uplink_capabilities({ mode: 'dedicated' });
+assert_true('cap_ded', c_ded.ok && c_ded.mode == 'dedicated' && c_ded.l2_mode == 'dedicated' && c_ded.has_l2 && !c_ded.has_l3);
+
+let c_l3 = iptv.resolve_uplink_capabilities({ mode: 'l3_fusion' });
+assert_true('cap_l3', c_l3.ok && c_l3.mode == 'l3_fusion' && c_l3.l2_mode == 'off' && !c_l3.has_l2 && c_l3.has_l3);
+
+let c_hyb_ded = iptv.resolve_uplink_capabilities({ l2_mode: 'dedicated', l3_enabled: true });
+assert_true('cap_hyb_ded', c_hyb_ded.ok && c_hyb_ded.mode == 'hybrid' && c_hyb_ded.l2_mode == 'dedicated' && c_hyb_ded.has_l2 && c_hyb_ded.has_l3);
+
+let c_hyb_sl = iptv.resolve_uplink_capabilities({ l2_mode: 'single_line', l3_enabled: '1' });
+assert_true('cap_hyb_sl', c_hyb_sl.ok && c_hyb_sl.mode == 'hybrid' && c_hyb_sl.l2_mode == 'single_line' && c_hyb_sl.has_l2 && c_hyb_sl.has_l3);
+
+let c_bad = iptv.resolve_uplink_capabilities({ mode: 'bogus' });
+assert_true('cap_bad_rejected', !c_bad.ok);
+
+let d_l3 = iptv.resolve_runtime_devs({ mode: 'l3_fusion', upstream_tagged: true, upstream_vid: '3964', mcast_vid: '4000' });
+assert_eq('dev_l3_up', d_l3.up_dev, 'pon0.3964');
+assert_eq('dev_l3_mcast', d_l3.mcast_dev, 'pon0.4000');
+assert_eq('dev_l3_if', d_l3.l3_dev, 'pon0.3964');
+assert_eq('dev_l3_mcast_if', d_l3.l3_mcast_dev, 'pon0.4000');
+assert_eq('dev_l3_igmp_if', d_l3.l3_igmp_dev, 'pon0.3964');
+
+let d_hyb = iptv.resolve_runtime_devs({ l2_mode: 'dedicated', l3_enabled: true, upstream_tagged: true, upstream_vid: '3964', mcast_vid: '4000' });
+assert_eq('dev_hyb_up', d_hyb.up_dev, 'pon0.3964');
+assert_eq('dev_hyb_mcast', d_hyb.mcast_dev, 'pon0.4000');
+assert_eq('dev_hyb_l3_if', d_hyb.l3_dev, 'br-iptv');
+assert_eq('dev_hyb_l3_mcast_if', d_hyb.l3_mcast_dev, 'br-iptv');
+assert_eq('dev_hyb_l3_igmp_if', d_hyb.l3_igmp_dev, '');
+
+/* Multi-package mock UCI for end-to-end apply_uplink_and_proxy hybrid verification */
+function make_multi_uci(init) {
+	let pkgs = init || {};
+	return {
+		pkgs: pkgs,
+		load: function() {},
+		commit: function() {},
+		get: function(pkg, sid, opt) {
+			let p = pkgs[pkg];
+			if (!p || !(sid in p)) return null;
+			return opt == null ? p[sid]['.type'] : p[sid][opt];
+		},
+		get_all: function(pkg, sid) {
+			let p = pkgs[pkg];
+			return (p && sid in p) ? p[sid] : null;
+		},
+		set: function(pkg, sid, opt, val) {
+			if (!(pkg in pkgs)) pkgs[pkg] = {};
+			if (val == null) {
+				if (!(sid in pkgs[pkg])) pkgs[pkg][sid] = { '.name': sid };
+				pkgs[pkg][sid]['.type'] = opt;
+			} else {
+				if (!(sid in pkgs[pkg])) pkgs[pkg][sid] = { '.name': sid };
+				pkgs[pkg][sid][opt] = val;
+			}
+		},
+		delete: function(pkg, sid, opt) {
+			if (!(pkg in pkgs) || !(sid in pkgs[pkg])) return;
+			if (opt == null) delete pkgs[pkg][sid];
+			else delete pkgs[pkg][sid][opt];
+		},
+		foreach: function(pkg, stype, cb) {
+			let p = pkgs[pkg];
+			if (!p) return;
+			for (let sid in p) {
+				if (p[sid]['.type'] == stype)
+					cb(p[sid]);
+			}
+		}
+	};
+}
+
+/* Hybrid with single_line + dual-VLAN + L3 static proxy (works on host without /sys/class/net/lanX? test WAN-VLAN conflict guard too!) */
+let hu = make_multi_uci({
+	network: {
+		wan: { '.name': 'wan', '.type': 'interface', device: 'pon0.3961', proto: 'pppoe' },
+		br_lan: { '.name': 'br_lan', '.type': 'device', name: 'br-lan', type: 'bridge', ports: ['lan1', 'lan2', 'lan3', 'lan4'] }
+	}
+});
+
+/* Guard: hybrid with L2 passthrough must reject sharing Internet WAN VLAN */
+let h_wan_clash = iptv.apply_uplink_and_proxy(hu, {
+	uplink: {
+		l2_mode: 'single_line', l3_enabled: true,
+		upstream_tagged: true, upstream_vid: '3961', mcast_vid: '4000',
+		downstream_vid: '43', lan_ports: ['lan4'], l3_proto: 'static', l3_ipaddr: '10.254.254.2/30'
+	},
+	http_proxy: { enabled: true, backend: 'rtl9617c_msd', port: 5140 }
+});
+assert_true('hyb_rejects_shared_wan_vlan', !h_wan_clash.ok && index(h_wan_clash.error, 'conflicts with Internet WAN') >= 0);
+
+/* Pure L3 Fusion may share PPPoE WAN VLAN (3961 + 4000) and builds pon0.4000 + iptv_mcast */
+let l3_ok = iptv.apply_uplink_and_proxy(hu, {
+	uplink: {
+		l2_mode: 'off', l3_enabled: true,
+		upstream_tagged: true, upstream_vid: '3961', mcast_vid: '4000',
+		l3_proto: 'static', l3_ipaddr: '10.254.254.2/30'
+	},
+	http_proxy: { enabled: true, backend: 'rtl9617c_msd', port: 5140 }
+});
+assert_true('pure_l3_shared_wan_ok', l3_ok.ok && l3_ok.mode == 'l3_fusion' && l3_ok.l2_mode == 'off' && l3_ok.l3_enabled === true);
+assert_eq('pure_l3_iptv_dev', hu.pkgs.network.iptv.device, 'pon0.3961');
+assert_eq('pure_l3_has_iptv_mcast', hu.pkgs.network.iptv_mcast.device, 'pon0.4000');
+assert_eq('pure_l3_no_br_iptv', hu.pkgs.network.iptv_bridge, null);
+assert_eq('pure_l3_persisted_l2', hu.pkgs.rtl9617c_iptv_v2.uplink.l2_mode, 'off');
+assert_eq('pure_l3_persisted_l3', hu.pkgs.rtl9617c_iptv_v2.uplink.l3_enabled, '1');
+
+/* Note: on CI host without /sys/class/net/lan4, lan_ports filter empties; verify non-empty check fails cleanly */
+let h_noports = iptv.apply_uplink_and_proxy(hu, {
+	uplink: {
+		l2_mode: 'dedicated', l3_enabled: true,
+		upstream_tagged: true, upstream_vid: '3964', mcast_vid: '4000',
+		lan_ports: [], l3_proto: 'static', l3_ipaddr: '10.254.254.2/30'
+	},
+	http_proxy: { enabled: true, backend: 'rtl9617c_msd', port: 5140 }
+});
+assert_true('hyb_requires_lan_port', !h_noports.ok && index(h_noports.error, 'Select at least one') >= 0);
+
 if (failed > 0) {
 	warn(sprintf('test_iptv_v2: %d passed, %d FAILED\n', passed, failed));
 	exit(1);

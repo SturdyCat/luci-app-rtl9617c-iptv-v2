@@ -54,6 +54,7 @@ return view.extend({
 			var hw = state.hw || {};
 			var bk = state.backends || {};
 			var mode = (state.config && state.config.uplink && state.config.uplink.mode) || 'off';
+			var hasL3 = !!(state.config && state.config.uplink && state.config.uplink.l3_enabled) || mode === 'l3_fusion' || mode === 'hybrid';
 			var banners = [];
 
 			if (pe.wfo_managed) {
@@ -70,11 +71,11 @@ return view.extend({
 						E('div', {}, _('Install rtl9617c-pe-offload (v3.2.0+) to enable Taroko PE0/PE1 0% ARM CPU hardware M2U offload.'))
 					])
 				]));
-			} else if (mode !== 'l3_fusion') {
+			} else if (!hasL3) {
 				banners.push(E('div', { 'class': 'ri-banner is-info' }, [
 					E('div', { 'class': 'ri-banner-body' }, [
-						E('div', { 'class': 'ri-banner-title' }, _('Switch Uplink to "All-in-One L3 Fusion" to Activate')),
-						E('div', {}, _('You can pre-configure PE M2U rules below; they activate automatically once Overview & Topology mode is set to All-in-One L3 Fusion.'))
+						E('div', { 'class': 'ri-banner-title' }, _('Enable "L3 Fusion & br-lan Unicast" to Activate')),
+						E('div', {}, _('You can pre-configure PE M2U rules below; they activate automatically once L3 Fusion & br-lan Unicast is enabled on Overview & Topology (standalone or Hybrid).'))
 					])
 				]));
 			}

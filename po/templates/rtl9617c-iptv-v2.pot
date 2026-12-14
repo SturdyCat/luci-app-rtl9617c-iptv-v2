@@ -1382,3 +1382,66 @@ msgstr ""
 msgid "Valid Multicast"
 msgstr ""
 
+msgid "Active · Hybrid"
+msgstr ""
+
+msgid "Bridge PON IPTV VLAN(s) directly to selected LAN port(s) via br-iptv for operator STBs requiring ISP DHCP/auth passthrough. Can run alongside L3 br-lan distribution."
+msgstr ""
+
+msgid "Capabilities are combinable: enable L2 STB port passthrough, L3 br-lan distribution (HTTP Unicast Proxy / omcproxy / PE M2U), or both simultaneously in Hybrid mode."
+msgstr ""
+
+msgid "Carry Internet (untagged) and IPTV (802.1Q tagged VLAN) over one Ethernet cable to a smart switch or STB. Can run alongside L3 br-lan distribution."
+msgstr ""
+
+msgid "Combinable"
+msgstr ""
+
+msgid "Enable \"L3 Fusion & br-lan Unicast\" on the Overview & Topology tab (standalone or combined with L2 STB passthrough in Hybrid mode) so the router has an L3 IPTV interface."
+msgstr ""
+
+msgid "Enable \"L3 Fusion & br-lan Unicast\" to Activate"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Hybrid L2 + L3 Mode Active (STB Port Passthrough + br-lan Unicast Proxy)"
+msgstr ""
+
+msgid "Hybrid L2+L3"
+msgstr ""
+
+msgid "Hybrid: L2 Passthrough + L3 br-lan"
+msgstr ""
+
+msgid "L2 · Combinable"
+msgstr ""
+
+msgid "L3 Fusion & br-lan Unicast"
+msgstr ""
+
+msgid "L3 Uplink Capability Required"
+msgstr ""
+
+msgid "Lane 1 · L3 Multicast Proxy (omcproxy via br-iptv)"
+msgstr ""
+
+msgid "Pure L2 Dedicated STB"
+msgstr ""
+
+msgid "Pure L2 Single-Line VLAN"
+msgstr ""
+
+msgid "Pure L3 Fusion"
+msgstr ""
+
+msgid "Terminate IPTV at L3 (Static / Option 60 & 121 / PPPoE) for br-lan HTTP Unicast Proxy (MSD/FCC), L3 Multicast, and PE M2U. Combine with L2 Passthrough for Hybrid mode."
+msgstr ""
+
+msgid "You can pre-configure PE M2U rules below; they activate automatically once L3 Fusion & br-lan Unicast is enabled on Overview & Topology (standalone or Hybrid)."
+msgstr ""
+
+msgid "br-iptv bridges the selected STB port(s) directly to PON IPTV VLAN(s) while also serving as the router L3 uplink for br-lan HTTP Unicast Proxy & omcproxy. Tip: if your physical STB authenticates via DHCP/PPPoE, choose Static IPv4 (dummy IP) on the router L3 side to avoid session conflicts, and do not clone the physical STB MAC onto br-iptv."
+msgstr ""
+

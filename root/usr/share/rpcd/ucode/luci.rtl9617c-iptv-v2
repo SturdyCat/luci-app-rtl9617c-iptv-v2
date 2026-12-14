@@ -13,7 +13,8 @@ function spawn_bg(cmd) {
 function reload_runtime(res, skip_network) {
 	let u = cursor();
 	let cfg = iptv.load_config(u);
-	let udpxy_active = cfg.uplink.mode == 'l3_fusion' && cfg.http_proxy.enabled && cfg.http_proxy.backend == 'udpxy';
+	let has_l3 = !!cfg.uplink.l3_enabled;
+	let udpxy_active = has_l3 && cfg.http_proxy.enabled && cfg.http_proxy.backend == 'udpxy';
 	let cmds = [];
 
 	if (!skip_network && access('/etc/init.d/network', 'x'))
@@ -243,7 +244,7 @@ return {
 				let res = iptv.import_channels(u, payload);
 				if (res.ok && payload.finalize) {
 					let cfg = iptv.load_config(u);
-					if (cfg.uplink.mode == 'l3_fusion' && cfg.http_proxy.enabled &&
+					if (cfg.uplink.l3_enabled && cfg.http_proxy.enabled &&
 					    cfg.http_proxy.backend == 'rtp2httpd' && cfg.http_proxy.external_m3u == '' &&
 					    access('/etc/init.d/rtp2httpd', 'x')) {
 						u.load('rtp2httpd');
@@ -267,7 +268,7 @@ return {
 				let res = iptv.clear_channels(u, req.args.category || '');
 				if (res.ok && res.removed > 0) {
 					let cfg = iptv.load_config(u);
-					if (cfg.uplink.mode == 'l3_fusion' && cfg.http_proxy.enabled &&
+					if (cfg.uplink.l3_enabled && cfg.http_proxy.enabled &&
 					    cfg.http_proxy.backend == 'rtp2httpd' && cfg.http_proxy.external_m3u == '' &&
 					    access('/etc/init.d/rtp2httpd', 'x')) {
 						u.load('rtp2httpd');
@@ -295,6 +296,8 @@ return {
 				let u = cursor();
 				let cfg = iptv.load_config(u);
 				cfg.uplink.mode = 'off';
+				cfg.uplink.l2_mode = 'off';
+				cfg.uplink.l3_enabled = false;
 				cfg.http_proxy.enabled = false;
 				cfg.hw_m2u.enabled = false;
 				let res = iptv.apply_uplink_and_proxy(u, {

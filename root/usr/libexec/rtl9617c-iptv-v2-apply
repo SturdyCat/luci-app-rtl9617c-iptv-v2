@@ -9,19 +9,18 @@ import * as iptv from 'rtl9617c.iptv_v2';
 function apply_kernel_sysctls(cfg) {
 	let up = cfg.uplink;
 	let px = cfg.http_proxy;
-	let mode = up.mode;
-	if (!mode || mode == 'off')
+	let caps = iptv.resolve_uplink_capabilities(up);
+	if (!caps.mode || caps.mode == 'off')
 		return;
 
 	if (up.mcast_hw && access(iptv.MCAST_HW_PARAM, 'w'))
 		writefile(iptv.MCAST_HW_PARAM, '1\n');
 
-	let up_vid = up.upstream_tagged ? iptv.valid_vid(up.upstream_vid) : null;
-	let mcast_vid = iptv.valid_vid(up.mcast_vid);
-	let up_dev = up.upstream_tagged ? (up_vid ? ('pon0.' + up_vid) : '') : 'pon0';
-	let mcast_dev = mcast_vid ? ('pon0.' + mcast_vid) : '';
+	let devs = iptv.resolve_runtime_devs(up);
+	let up_dev = devs.up_dev;
+	let mcast_dev = devs.mcast_dev || '';
 
-	if (mode == 'l3_fusion') {
+	if (caps.has_l3) {
 		if (access('/proc/sys/net/ipv4/igmp_max_memberships', 'w'))
 			writefile('/proc/sys/net/ipv4/igmp_max_memberships', '256\n');
 		let rcv_need = iptv.clamp_int(px.udp_rcvbuf_size, 65536, 16777216, 1048576) * 2;
@@ -30,14 +29,14 @@ function apply_kernel_sysctls(cfg) {
 			if (cur < rcv_need)
 				writefile('/proc/sys/net/core/rmem_max', sprintf('%d\n', rcv_need));
 		}
-		for (let dev in [up_dev, mcast_dev]) {
+		for (let dev in [up_dev, mcast_dev, devs.l3_dev]) {
 			if (dev != '') {
 				let p = '/proc/sys/net/ipv4/conf/' + dev + '/rp_filter';
 				if (access(p, 'w'))
 					writefile(p, '0\n');
 			}
 		}
-		let eff_igmp = up_dev != '' ? up_dev : mcast_dev;
+		let eff_igmp = devs.l3_dev != '' ? devs.l3_dev : mcast_dev;
 		if (eff_igmp != '' && (px.igmp_version == 2 || px.igmp_version == 3)) {
 			let p = '/proc/sys/net/ipv4/conf/' + eff_igmp + '/force_igmp_version';
 			if (access(p, 'w'))
@@ -46,12 +45,25 @@ function apply_kernel_sysctls(cfg) {
 		/* Maintain leak-proof isolated routing table guard */
 		let tbl = iptv.clamp_int(up.ip4table, 1, 252, 108);
 		system(['ip', '-4', 'route', 'replace', 'unreachable', 'default', 'metric', '65535', 'table', '' + tbl]);
-	} else if (mcast_dev != '') {
-		for (let dev in [up_dev, mcast_dev]) {
-			if (dev != '') {
-				let p = '/sys/class/net/' + dev + '/brport/isolated';
+	}
+	if (caps.has_l2) {
+		if (up_dev != '') {
+			let mrp = '/sys/class/net/' + up_dev + '/brport/multicast_router';
+			if (access(mrp, 'w'))
+				writefile(mrp, '2\n');
+		}
+		if (mcast_dev != '') {
+			for (let dev in [up_dev, mcast_dev]) {
+				if (dev != '') {
+					let p = '/sys/class/net/' + dev + '/brport/isolated';
+					if (access(p, 'w'))
+						writefile(p, '1\n');
+				}
+			}
+			for (let attr in ['learning', 'unicast_flood', 'broadcast_flood', 'multicast_router']) {
+				let p = '/sys/class/net/' + mcast_dev + '/brport/' + attr;
 				if (access(p, 'w'))
-					writefile(p, '1\n');
+					writefile(p, '0\n');
 			}
 		}
 	}
@@ -97,13 +109,14 @@ if (cmd == 'msd_args') {
 	let cfg = iptv.load_config(u);
 	let up = cfg.uplink;
 	let px = cfg.http_proxy;
-	if (up.mode != 'l3_fusion' || !px.enabled || px.backend != 'rtl9617c_msd')
+	let caps = iptv.resolve_uplink_capabilities(up);
+	if (!caps.has_l3 || !px.enabled || px.backend != 'rtl9617c_msd')
 		exit(0);
-	let up_vid = up.upstream_tagged ? iptv.valid_vid(up.upstream_vid) : null;
-	let mcast_vid = iptv.valid_vid(up.mcast_vid);
-	let up_dev = up.upstream_tagged ? (up_vid ? ('pon0.' + up_vid) : '') : 'pon0';
-	let mcast_dev = mcast_vid ? ('pon0.' + mcast_vid) : up_dev;
-	if (mcast_dev == '' && up_dev == '')
+	let devs = iptv.resolve_runtime_devs(up);
+	let mcast_dev = devs.l3_mcast_dev;
+	let igmp_dev = devs.l3_igmp_dev;
+	let ucast_dev = devs.l3_dev;
+	if (mcast_dev == '' && ucast_dev == '')
 		exit(0);
 
 	let ring_kb = iptv.clamp_int(px.ring_buffer_kb, 256, 32768, 4096);
@@ -133,13 +146,13 @@ if (cmd == 'msd_args') {
 		push(args, '-m');
 		push(args, mcast_dev);
 	}
-	if (up_dev != '' && up_dev != mcast_dev) {
+	if (igmp_dev != '' && igmp_dev != mcast_dev) {
 		push(args, '-g');
-		push(args, up_dev);
+		push(args, igmp_dev);
 	}
-	if (up_dev != '') {
+	if (ucast_dev != '') {
 		push(args, '-u');
-		push(args, up_dev);
+		push(args, ucast_dev);
 	}
 	if (px.drop_slow_clients)
 		push(args, '-D');
@@ -174,14 +187,15 @@ if (cmd == 'joiner_args') {
 	let cfg = iptv.load_config(u);
 	let up = cfg.uplink;
 	let m2 = cfg.hw_m2u;
-	if (up.mode != 'l3_fusion' || !m2.enabled || !m2.auto_joiner)
+	let caps = iptv.resolve_uplink_capabilities(up);
+	if (!caps.has_l3 || !m2.enabled || !m2.auto_joiner)
 		exit(0);
 	let pe = iptv.detect_pe_status();
 	if (!pe.driver_loaded || pe.wfo_managed)
 		exit(0);
-	let up_vid = up.upstream_tagged ? iptv.valid_vid(up.upstream_vid) : null;
-	let up_dev = up.upstream_tagged ? (up_vid ? ('pon0.' + up_vid) : '') : 'pon0';
-	if (up_dev == '')
+	let devs = iptv.resolve_runtime_devs(up);
+	let join_dev = devs.l3_dev;
+	if (join_dev == '')
 		exit(0);
 	let uniq = {};
 	let groups = [];
@@ -193,7 +207,7 @@ if (cmd == 'joiner_args') {
 	}
 	if (length(groups) == 0)
 		exit(0);
-	printf('%s %d %s\n', up_dev, iptv.clamp_int(m2.rejoin_interval, 0, 3600, 60), join(' ', groups));
+	printf('%s %d %s\n', join_dev, iptv.clamp_int(m2.rejoin_interval, 0, 3600, 60), join(' ', groups));
 	exit(0);
 }
 

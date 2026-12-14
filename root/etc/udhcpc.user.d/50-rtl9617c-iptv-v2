@@ -95,7 +95,7 @@ iptv2_install_classless() {
 }
 
 MODE="$(iptv2_uci mode off)"
-[ "$MODE" = "l3_fusion" ] || return 0 2>/dev/null || exit 0
+[ "$MODE" = "l3_fusion" ] || [ "$MODE" = "hybrid" ] || return 0 2>/dev/null || exit 0
 
 TABLE_ID="$(iptv2_uci ip4table 108)"
 case "$TABLE_ID" in

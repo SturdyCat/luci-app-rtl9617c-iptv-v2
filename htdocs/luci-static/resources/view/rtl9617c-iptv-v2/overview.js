@@ -5,39 +5,81 @@
 'require ui';
 'require rtl9617c-iptv-v2.common as iptv';
 
-var MODES = [
-	{
-		id: 'off',
-		title: _('Disabled'),
-		badge: _('Off'),
-		desc: _('Disable managed IPTV interfaces, restore any moved LAN ports back to br-lan, and stop IPTV proxies & PE M2U.')
-	},
+var CAPABILITY_CARDS = [
 	{
 		id: 'dedicated',
+		kind: 'l2',
 		title: _('Dedicated STB Port'),
-		badge: _('L2 ASIC'),
-		desc: _('Bridge PON IPTV VLAN(s) directly to selected LAN port(s) for operator STBs requiring ISP DHCP/auth passthrough.')
+		badge: _('L2 · Combinable'),
+		desc: _('Bridge PON IPTV VLAN(s) directly to selected LAN port(s) via br-iptv for operator STBs requiring ISP DHCP/auth passthrough. Can run alongside L3 br-lan distribution.')
 	},
 	{
 		id: 'single_line',
+		kind: 'l2',
 		title: _('Single-Line VLAN'),
-		badge: _('L2 ASIC'),
-		desc: _('Carry Internet (untagged) and IPTV (802.1Q tagged VLAN) over one Ethernet cable to a smart switch or VLAN-aware router.')
+		badge: _('L2 · Combinable'),
+		desc: _('Carry Internet (untagged) and IPTV (802.1Q tagged VLAN) over one Ethernet cable to a smart switch or STB. Can run alongside L3 br-lan distribution.')
 	},
 	{
 		id: 'l3_fusion',
-		title: _('All-in-One L3 Fusion'),
-		badge: _('Recommended'),
-		desc: _('Terminate IPTV at L3 with Telecom/Unicom Option 60/121 auth & isolated routing, L3 ASIC Multicast, built-in MSD/FCC HTTP Proxy, and PE 0-CPU M2U.')
+		kind: 'l3',
+		title: _('L3 Fusion & br-lan Unicast'),
+		badge: _('Combinable'),
+		desc: _('Terminate IPTV at L3 (Static / Option 60 & 121 / PPPoE) for br-lan HTTP Unicast Proxy (MSD/FCC), L3 Multicast, and PE M2U. Combine with L2 Passthrough for Hybrid mode.')
+	},
+	{
+		id: 'off',
+		kind: 'off',
+		title: _('Disabled'),
+		badge: _('Off'),
+		desc: _('Disable managed IPTV interfaces, restore any moved LAN ports back to br-lan, and stop IPTV proxies & PE M2U.')
 	}
 ];
+
+function syncDerivedCaps(f) {
+	var l2 = f.l2_mode;
+	if (l2 !== 'dedicated' && l2 !== 'single_line')
+		l2 = 'off';
+	var l3 = !!f.l3_enabled;
+	f.l2_mode = l2;
+	f.l3_enabled = l3;
+	if (l2 !== 'off' && l3)
+		f.mode = 'hybrid';
+	else if (l2 !== 'off')
+		f.mode = l2;
+	else if (l3)
+		f.mode = 'l3_fusion';
+	else
+		f.mode = 'off';
+}
+
+function hydrateCapsFromUplink(f) {
+	var hasExplicit = (f.l2_mode !== undefined && f.l2_mode !== null) || (f.l3_enabled !== undefined && f.l3_enabled !== null);
+	if (!hasExplicit) {
+		var m = f.mode || 'off';
+		if (m === 'dedicated' || m === 'single_line') {
+			f.l2_mode = m;
+			f.l3_enabled = false;
+		} else if (m === 'l3_fusion') {
+			f.l2_mode = 'off';
+			f.l3_enabled = true;
+		} else if (m === 'hybrid') {
+			f.l2_mode = 'dedicated';
+			f.l3_enabled = true;
+		} else {
+			f.l2_mode = 'off';
+			f.l3_enabled = false;
+		}
+	}
+	syncDerivedCaps(f);
+}
 
 var ISP_PRESETS = [
 	{
 		id: 'ct_single',
 		label: _('China Telecom (VLAN 43 · Static)'),
 		apply: {
-			mode: 'l3_fusion', upstream_tagged: true, upstream_vid: '43', mcast_vid: '',
+			l3_enabled: true, upstream_tagged: true, upstream_vid: '43', mcast_vid: '',
 			upstream_pcp: '4', mcast_pcp: '', l3_proto: 'static', l3_ipaddr: '10.254.254.2/30',
 			l3_gateway: '', auth_type: 'none', ip4table: 108, sync_opt121_main: true
 		}
@@ -46,7 +88,7 @@ var ISP_PRESETS = [
 		id: 'ct_dual',
 		label: _('China Telecom Dual-VLAN (45 + 51 · Opt60/121)'),
 		apply: {
-			mode: 'l3_fusion', upstream_tagged: true, upstream_vid: '45', mcast_vid: '51',
+			l3_enabled: true, upstream_tagged: true, upstream_vid: '45', mcast_vid: '51',
 			upstream_pcp: '4', mcast_pcp: '4', l3_proto: 'dhcp', auth_type: 'ascii',
 			l3_vendorid: 'CTCIPTV', reqopts: '1 3 6 15 28 33 121 249',
 			ip4table: 108, sync_opt121_main: true
@@ -56,7 +98,7 @@ var ISP_PRESETS = [
 		id: 'bj_cu_dual',
 		label: _('Beijing Unicom (3961 + 4000 · Shared WAN)'),
 		apply: {
-			mode: 'l3_fusion', upstream_tagged: true, upstream_vid: '3961', mcast_vid: '4000',
+			l2_mode: 'off', l3_enabled: true, upstream_tagged: true, upstream_vid: '3961', mcast_vid: '4000',
 			upstream_pcp: '', mcast_pcp: '', l3_proto: 'dhcp', auth_type: 'none',
 			l3_vendorid: '', reqopts: '1 3 6 15 28 33 121 249',
 			ip4table: 108, sync_opt121_main: true
@@ -66,7 +108,7 @@ var ISP_PRESETS = [
 		id: 'cu_single',
 		label: _('China Unicom (VLAN 3964 · Opt60/121)'),
 		apply: {
-			mode: 'l3_fusion', upstream_tagged: true, upstream_vid: '3964', mcast_vid: '',
+			l3_enabled: true, upstream_tagged: true, upstream_vid: '3964', mcast_vid: '',
 			upstream_pcp: '4', mcast_pcp: '', l3_proto: 'dhcp', auth_type: 'ascii',
 			l3_vendorid: 'CUIPTV', reqopts: '1 3 6 15 28 33 121 249',
 			ip4table: 108, sync_opt121_main: true
@@ -76,7 +118,7 @@ var ISP_PRESETS = [
 		id: 'cm_single',
 		label: _('China Mobile (VLAN 42 · DHCP)'),
 		apply: {
-			mode: 'l3_fusion', upstream_tagged: true, upstream_vid: '42', mcast_vid: '',
+			l3_enabled: true, upstream_tagged: true, upstream_vid: '42', mcast_vid: '',
 			upstream_pcp: '', mcast_pcp: '', l3_proto: 'dhcp', auth_type: 'none',
 			l3_vendorid: '', reqopts: '1 3 6 15 28 33 121 249',
 			ip4table: 108, sync_opt121_main: true
@@ -147,9 +189,11 @@ return view.extend({
 
 		var upActive = up.mode && up.mode !== 'off';
 		var upCls = upActive ? (rt.up_operstate === 'up' ? 'is-good' : 'is-accent') : '';
-		var upVal = upActive ? (lease.ip ? lease.ip : rt.up_dev) : _('Disabled');
+		var upVal = upActive ? (lease.ip ? lease.ip : (up.mode === 'hybrid' ? 'br-iptv' : rt.up_dev)) : _('Disabled');
 		var upSub = upActive
-			? ((lease.ip ? (rt.up_dev + ' · ') : '') +
+			? ((up.mode === 'hybrid' ? (_('Hybrid L2+L3') + ' · ') : '') +
+			   (lease.ip ? ((rt.l3_dev || rt.up_dev) + ' · ') : '') +
+			   (up.mode === 'hybrid' && !lease.ip ? (rt.up_dev + ' · ') : '') +
 			   (rt.mcast_dev ? (rt.mcast_dev + ' · ') : '') +
 			   (opt121.length ? ('Opt121:' + opt121.length + ' · ') : '') +
 			   (bk.omcproxy && bk.omcproxy.running ? 'omcproxy ON' : 'omcproxy OFF') +
@@ -196,7 +240,10 @@ return view.extend({
 	},
 
 	buildTopology: function(form, st) {
-		var mode = form.mode;
+		var mode = form.mode || 'off';
+		var l2Mode = form.l2_mode || ((mode === 'dedicated' || mode === 'single_line') ? mode : 'off');
+		var hasL2 = (l2Mode === 'dedicated' || l2Mode === 'single_line');
+		var hasL3 = !!form.l3_enabled || mode === 'l3_fusion' || mode === 'hybrid';
 		var upDev = form.upstream_tagged
 			? ('pon0.' + (form.upstream_vid || '?'))
 			: 'pon0';
@@ -206,7 +253,7 @@ return view.extend({
 		var pe = st.pe || {};
 
 		var lanes = [];
-		if (mode === 'off') {
+		if (!hasL2 && !hasL3) {
 			lanes.push(E('div', { 'class': 'ri-lane' }, [
 				E('div', { 'class': 'ri-lane-meta' }, [
 					E('span', { 'class': 'ri-lane-title' }, _('IPTV Pipeline Disabled')),
@@ -214,7 +261,8 @@ return view.extend({
 				]),
 				E('span', { 'class': 'ri-pill' }, _('Off'))
 			]));
-		} else if (mode === 'dedicated') {
+		}
+		if (l2Mode === 'dedicated') {
 			lanes.push(E('div', { 'class': 'ri-lane is-on' }, [
 				E('div', { 'class': 'ri-lane-meta' }, [
 					E('span', { 'class': 'ri-lane-title' }, _('L2 ASIC Bridge (br-iptv · mcast_hw=1)')),
@@ -222,7 +270,7 @@ return view.extend({
 				]),
 				E('span', { 'class': 'ri-pill is-good' }, _('0% CPU'))
 			]));
-		} else if (mode === 'single_line') {
+		} else if (l2Mode === 'single_line') {
 			lanes.push(E('div', { 'class': 'ri-lane is-on' }, [
 				E('div', { 'class': 'ri-lane-meta' }, [
 					E('span', { 'class': 'ri-lane-title' }, _('L2 Single-Line 802.1Q Multiplex (br-iptv)')),
@@ -233,17 +281,19 @@ return view.extend({
 				]),
 				E('span', { 'class': 'ri-pill is-good' }, _('0% CPU'))
 			]));
-		} else {
+		}
+		if (hasL3) {
 			lanes.push(E('div', { 'class': 'ri-lane ' + (form.l3_omcproxy ? 'is-on' : '') }, [
 				E('div', { 'class': 'ri-lane-meta' }, [
-					E('span', { 'class': 'ri-lane-title' }, _('Lane 1 · L3 ASIC Multicast (omcproxy + L3FE MCE)')),
+					E('span', { 'class': 'ri-lane-title' }, hasL2 ? _('Lane 1 · L3 Multicast Proxy (omcproxy via br-iptv)') : _('Lane 1 · L3 ASIC Multicast (omcproxy + L3FE MCE)')),
 					E('span', { 'class': 'ri-lane-sub' }, _('Native rtp:// / udp:// multicast to STB, Kodi, VLC across LAN'))
 				]),
-				E('span', { 'class': 'ri-pill ' + (form.l3_omcproxy ? 'is-good' : '') }, form.l3_omcproxy ? _('Active · 0% CPU') : _('Off'))
+				E('span', { 'class': 'ri-pill ' + (form.l3_omcproxy ? 'is-good' : '') },
+					form.l3_omcproxy ? (hasL2 ? _('Active · Hybrid') : _('Active · 0% CPU')) : _('Off'))
 			]));
 			lanes.push(E('div', { 'class': 'ri-lane ' + (px.enabled ? 'is-on' : '') }, [
 				E('div', { 'class': 'ri-lane-meta' }, [
-					E('span', { 'class': 'ri-lane-title' }, _('Lane 2 · HTTP/TCP Unicast Proxy') + ' (' + backendDisplayName(px.backend) + ')'),
+					E('span', { 'class': 'ri-lane-title' }, _('Lane 2 · HTTP/TCP Unicast Proxy') + ' (' + backendDisplayName(px.backend) + (hasL2 ? ' · br-iptv' : '') + ')'),
 					E('span', { 'class': 'ri-lane-sub' }, _('Wi-Fi phones, Apple TV, Smart TVs, Web Player · FCC Fast Zap + RTSP'))
 				]),
 				E('span', { 'class': 'ri-pill ' + (px.enabled ? 'is-accent' : '') }, px.enabled ? (':' + (px.port || 5140)) : _('Configure in Tab 2'))
@@ -261,14 +311,16 @@ return view.extend({
 		var upMeta = mcastDev
 			? (_('Auth/IGMP') + ': ' + upDev + ' | ' + _('Multicast') + ': ' + mcastDev)
 			: (_('Uplink') + ': ' + upDev + (form.upstream_pcp !== '' ? (' (PCP ' + form.upstream_pcp + ')') : ''));
-		if (mode === 'l3_fusion' && form.l3_proto === 'dhcp')
+		if (hasL2 && hasL3)
+			upMeta += ' ➔ br-iptv (L2+L3)';
+		if (hasL3 && form.l3_proto === 'dhcp')
 			upMeta += ' · Table ' + (form.ip4table || 108) + (form.auth_type && form.auth_type !== 'none' ? (' · Opt60:' + form.auth_type) : '');
 
 		return E('div', { 'class': 'ri-topo' }, [
 			E('div', { 'class': 'ri-topo-node ' + (mode !== 'off' ? 'is-active' : '') }, [
 				E('div', { 'class': 'ri-topo-node-title' }, [
 					E('span', {}, _('PON Optical Uplink')),
-					E('span', { 'class': 'ri-pill ' + (mode !== 'off' ? 'is-good' : '') }, mode !== 'off' ? upDev : _('Idle'))
+					E('span', { 'class': 'ri-pill ' + (mode !== 'off' ? 'is-good' : '') }, mode !== 'off' ? (hasL2 && hasL3 ? (upDev + ' + br-iptv') : upDev) : _('Idle'))
 				]),
 				E('div', { 'class': 'ri-topo-node-sub' }, upMeta)
 			]),
@@ -284,8 +336,9 @@ return view.extend({
 		var lease = dh.lease || {};
 		var routes = dh.opt121_routes || [];
 		var opt60 = dh.active_opt60_hex || '';
+		var hasL3 = !!up.l3_enabled || up.mode === 'l3_fusion' || up.mode === 'hybrid';
 
-		if (up.mode !== 'l3_fusion' || (up.l3_proto !== 'dhcp' && !lease.ip && !routes.length && !opt60))
+		if (!hasL3 || (up.l3_proto !== 'dhcp' && !lease.ip && !routes.length && !opt60))
 			return null;
 
 		var kvs = [
@@ -440,6 +493,7 @@ return view.extend({
 		form.l3_password_clear = false;
 		form.auth_pass = '';
 		form.auth_pass_clear = false;
+		hydrateCapsFromUplink(form);
 		var opt60Preview = null;
 
 		var kpiHost = E('div');
@@ -480,24 +534,39 @@ return view.extend({
 		}
 
 		function renderForm() {
+			syncDerivedCaps(form);
 			var availPorts = (state.config && state.config.env && state.config.env.available_lan_ports) || ['lan1', 'lan2', 'lan3', 'lan4'];
 			var wanVid = state.config && state.config.env ? state.config.env.wan_vid : null;
 			var mode = form.mode || 'off';
+			var l2Mode = form.l2_mode || 'off';
+			var hasL2 = (l2Mode === 'dedicated' || l2Mode === 'single_line');
+			var hasL3 = !!form.l3_enabled;
 
-			var modeCards = MODES.map(function(m) {
-				var sel = (mode === m.id);
+			var modeCards = CAPABILITY_CARDS.map(function(m) {
+				var sel = (m.kind === 'l2') ? (l2Mode === m.id)
+					: (m.kind === 'l3') ? hasL3
+					: (!hasL2 && !hasL3);
 				return E('button', {
 					'type': 'button',
 					'class': 'ri-mode-card' + (sel ? ' is-selected' : ''),
 					'click': function() {
-						form.mode = m.id;
+						if (m.kind === 'off') {
+							form.l2_mode = 'off';
+							form.l3_enabled = false;
+						} else if (m.kind === 'l2') {
+							form.l2_mode = (form.l2_mode === m.id) ? 'off' : m.id;
+						} else if (m.kind === 'l3') {
+							form.l3_enabled = !form.l3_enabled;
+						}
+						syncDerivedCaps(form);
 						renderForm();
 						dom.content(topoHost, self.buildTopology(form, state));
 					}
 				}, [
 					E('div', { 'class': 'ri-mode-head' }, [
-						E('span', { 'class': 'ri-mode-title' }, m.title),
-						E('span', { 'class': 'ri-pill ' + (m.id === 'l3_fusion' ? 'is-accent' : (sel ? 'is-good' : '')) }, m.badge)
+						E('span', { 'class': 'ri-mode-title' }, (sel && m.kind !== 'off' ? '✓ ' : '') + m.title),
+						E('span', { 'class': 'ri-pill ' + (sel ? (m.kind === 'l3' ? 'is-accent' : (m.kind === 'l2' ? 'is-good' : '')) : '') },
+							sel && m.kind !== 'off' ? _('Enabled') : m.badge)
 					]),
 					E('span', { 'class': 'ri-mode-desc' }, m.desc)
 				]);
@@ -511,6 +580,7 @@ return view.extend({
 					'class': 'ri-btn ri-btn-sm ri-btn-ghost',
 					'click': function() {
 						Object.assign(form, p.apply);
+						syncDerivedCaps(form);
 						opt60Preview = null;
 						renderForm();
 						dom.content(topoHost, self.buildTopology(form, state));
@@ -520,8 +590,16 @@ return view.extend({
 			})));
 
 			var fields = [];
+			if (hasL2 && hasL3) {
+				fields.push(E('div', { 'class': 'ri-banner is-info' }, [
+					E('div', { 'class': 'ri-banner-body' }, [
+						E('div', { 'class': 'ri-banner-title' }, _('Hybrid L2 + L3 Mode Active (STB Port Passthrough + br-lan Unicast Proxy)')),
+						E('div', {}, _('br-iptv bridges the selected STB port(s) directly to PON IPTV VLAN(s) while also serving as the router L3 uplink for br-lan HTTP Unicast Proxy & omcproxy. Tip: if your physical STB authenticates via DHCP/PPPoE, choose Static IPv4 (dummy IP) on the router L3 side to avoid session conflicts, and do not clone the physical STB MAC onto br-iptv.'))
+					])
+				]));
+			}
 			if (mode !== 'off') {
-				fields.push(E('div', { 'class': 'ri-check-row' }, [
+				var checkItems = [
 					E('label', { 'class': 'ri-check-label' }, [
 						E('input', {
 							'type': 'checkbox',
@@ -549,28 +627,32 @@ return view.extend({
 							'change': function(ev) { form.igmp_snooping = ev.target.checked; }
 						}),
 						E('span', {}, _('IGMP Snooping'))
-					]),
-					mode === 'l3_fusion'
-						? E('label', { 'class': 'ri-check-label' }, [
-							E('input', {
-								'type': 'checkbox',
-								'checked': form.l3_omcproxy ? 'checked' : null,
-								'change': function(ev) {
-									form.l3_omcproxy = ev.target.checked;
-									dom.content(topoHost, self.buildTopology(form, state));
-								}
-							}),
-							E('span', {}, _('Enable L3 ASIC Multicast Proxy (omcproxy)'))
-						])
-						: E('label', { 'class': 'ri-check-label' }, [
-							E('input', {
-								'type': 'checkbox',
-								'checked': form.multicast_querier ? 'checked' : null,
-								'change': function(ev) { form.multicast_querier = ev.target.checked; }
-							}),
-							E('span', {}, _('Bridge Multicast Querier'))
-						])
-				]));
+					])
+				];
+				if (hasL2) {
+					checkItems.push(E('label', { 'class': 'ri-check-label' }, [
+						E('input', {
+							'type': 'checkbox',
+							'checked': form.multicast_querier ? 'checked' : null,
+							'change': function(ev) { form.multicast_querier = ev.target.checked; }
+						}),
+						E('span', {}, _('Bridge Multicast Querier'))
+					]));
+				}
+				if (hasL3) {
+					checkItems.push(E('label', { 'class': 'ri-check-label' }, [
+						E('input', {
+							'type': 'checkbox',
+							'checked': form.l3_omcproxy ? 'checked' : null,
+							'change': function(ev) {
+								form.l3_omcproxy = ev.target.checked;
+								dom.content(topoHost, self.buildTopology(form, state));
+							}
+						}),
+						E('span', {}, _('Enable L3 ASIC Multicast Proxy (omcproxy)'))
+					]));
+				}
+				fields.push(E('div', { 'class': 'ri-check-row' }, checkItems));
 
 				var upGrid = [];
 				if (form.upstream_tagged) {
@@ -624,7 +706,7 @@ return view.extend({
 							'input': function(ev) { form.mcast_pcp = ev.target.value; }
 						})
 					]));
-					if (mode === 'l3_fusion') {
+					if (hasL3 && !hasL2) {
 						upGrid.push(E('div', { 'class': 'ri-field' }, [
 							E('label', {}, _('Multicast VLAN Static IPv4 (Optional)')),
 							E('input', {
@@ -638,7 +720,7 @@ return view.extend({
 				}
 				fields.push(E('div', { 'class': 'ri-form-grid' }, upGrid));
 
-				if (mode === 'dedicated' || mode === 'single_line') {
+				if (hasL2) {
 					var portChips = availPorts.map(function(p) {
 						var active = form.lan_ports.indexOf(p) >= 0;
 						return E('button', {
@@ -657,15 +739,15 @@ return view.extend({
 						]);
 					});
 					fields.push(E('div', { 'class': 'ri-field', 'style': 'margin-bottom:14px' }, [
-						E('label', {}, mode === 'dedicated' ? _('Select Dedicated STB LAN Port(s)') : _('Select Single-Line Trunk LAN Port(s)')),
+						E('label', {}, l2Mode === 'dedicated' ? _('Select Dedicated STB LAN Port(s)') : _('Select Single-Line Trunk LAN Port(s)')),
 						E('div', { 'class': 'ri-port-chips' }, portChips),
-						E('span', { 'class': 'ri-help' }, mode === 'dedicated'
+						E('span', { 'class': 'ri-help' }, l2Mode === 'dedicated'
 							? _('Selected ports are moved out of br-lan into br-iptv (at least one port stays in br-lan).')
 							: _('Selected ports remain in br-lan for Internet while carrying tagged IPTV VLAN.'))
 					]));
 				}
 
-				if (mode === 'single_line') {
+				if (l2Mode === 'single_line') {
 					fields.push(E('div', { 'class': 'ri-form-grid' }, [
 						E('div', { 'class': 'ri-field' }, [
 							E('label', {}, _('Downstream Single-Line VLAN ID (1-4094)')),
@@ -691,7 +773,7 @@ return view.extend({
 					]));
 				}
 
-				if (mode === 'l3_fusion') {
+				if (hasL3) {
 					var l3Grid = [
 						E('div', { 'class': 'ri-field' }, [
 							E('label', {}, _('L3 Uplink Authentication Protocol')),
@@ -998,6 +1080,8 @@ return view.extend({
 							}
 							return iptv.callStatus().then(function(st) {
 								Object.assign(form, (st.config && st.config.uplink) || {});
+								form.lan_ports = Array.isArray(form.lan_ports) ? form.lan_ports.slice() : [];
+								hydrateCapsFromUplink(form);
 								form.l3_password = '';
 								form.auth_pass = '';
 								form.auth_pass_clear = false;
@@ -1016,13 +1100,24 @@ return view.extend({
 				}
 			}, busy ? _('Applying...') : _('Apply Configuration'));
 
+			var activeModePill = mode === 'hybrid'
+				? E('span', { 'class': 'ri-pill is-info' }, _('Hybrid: L2 Passthrough + L3 br-lan'))
+				: (mode === 'l3_fusion'
+					? E('span', { 'class': 'ri-pill is-accent' }, _('Pure L3 Fusion'))
+					: (mode === 'dedicated'
+						? E('span', { 'class': 'ri-pill is-good' }, _('Pure L2 Dedicated STB'))
+						: (mode === 'single_line'
+							? E('span', { 'class': 'ri-pill is-good' }, _('Pure L2 Single-Line VLAN'))
+							: E('span', { 'class': 'ri-pill' }, _('Off')))));
+
 			dom.content(formHost, [
 				E('div', { 'class': 'ri-card' }, [
 					E('div', { 'class': 'ri-card-head' }, [
 						E('div', {}, [
 							E('h3', { 'class': 'ri-card-title' }, _('Topology & Uplink Wizard')),
-							E('p', { 'class': 'ri-card-desc' }, _('Choose how your ONT handles ISP IPTV VLANs. In All-in-One L3 Fusion mode, configure HTTP Unicast Proxy and PE 0-CPU M2U in the next tabs.'))
-						])
+							E('p', { 'class': 'ri-card-desc' }, _('Capabilities are combinable: enable L2 STB port passthrough, L3 br-lan distribution (HTTP Unicast Proxy / omcproxy / PE M2U), or both simultaneously in Hybrid mode.'))
+						]),
+						activeModePill
 					]),
 					E('div', { 'class': 'ri-mode-grid' }, modeCards),
 					presetBar
@@ -1062,6 +1157,8 @@ return view.extend({
 									ui.addNotification(null, E('p', _('Imported IPTV v1 settings; review and click Apply Configuration.')), 'info');
 									return iptv.callStatus().then(function(st) {
 										Object.assign(form, (st.config && st.config.uplink) || {});
+										form.lan_ports = Array.isArray(form.lan_ports) ? form.lan_ports.slice() : [];
+										hydrateCapsFromUplink(form);
 										refreshLiveContainers(st);
 										renderForm();
 									});
@@ -1082,6 +1179,8 @@ return view.extend({
 									ui.addNotification(null, E('p', _('IPTV v2 services disabled and LAN ports restored.')), 'info');
 									return iptv.callStatus().then(function(st) {
 										Object.assign(form, (st.config && st.config.uplink) || {});
+										form.lan_ports = Array.isArray(form.lan_ports) ? form.lan_ports.slice() : [];
+										hydrateCapsFromUplink(form);
 										refreshLiveContainers(st);
 										renderForm();
 									});

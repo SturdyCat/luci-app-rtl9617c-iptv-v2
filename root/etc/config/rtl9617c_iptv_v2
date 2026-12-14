@@ -1,5 +1,7 @@
 config uplink 'uplink'
 	option mode 'off'
+	option l2_mode 'off'
+	option l3_enabled '0'
 	option upstream_tagged '1'
 	option upstream_vid ''
 	option upstream_pcp ''

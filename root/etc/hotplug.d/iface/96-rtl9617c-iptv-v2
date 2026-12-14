@@ -18,24 +18,43 @@ for d in default "${DEVICE:-}" br-iptv; do
 		echo 0 > "/proc/sys/net/ipv4/conf/$d/rp_filter" 2>/dev/null || true
 done
 
-if [ "$MODE" = "dedicated" ] || [ "$MODE" = "single_line" ]; then
+if [ "$MODE" = "dedicated" ] || [ "$MODE" = "single_line" ] || [ "$MODE" = "hybrid" ]; then
+	UP_TAGGED="$(uci -q get rtl9617c_iptv_v2.uplink.upstream_tagged 2>/dev/null || echo 1)"
 	MCAST_VID="$(uci -q get rtl9617c_iptv_v2.uplink.mcast_vid 2>/dev/null || true)"
 	UP_VID="$(uci -q get rtl9617c_iptv_v2.uplink.upstream_vid 2>/dev/null || true)"
+	if [ "$UP_TAGGED" = "0" ]; then
+		UPDEV="pon0"
+	elif [ -n "$UP_VID" ]; then
+		UPDEV="pon0.$UP_VID"
+	else
+		UPDEV=""
+	fi
+	if [ -n "$UPDEV" ] && [ -d "/sys/class/net/br-iptv/brif/$UPDEV" ]; then
+		[ -w "/sys/class/net/br-iptv/brif/$UPDEV/multicast_router" ] && \
+			echo 2 > "/sys/class/net/br-iptv/brif/$UPDEV/multicast_router" 2>/dev/null || true
+	fi
 	if [ -n "$MCAST_VID" ] && [ "$MCAST_VID" != "$UP_VID" ]; then
+		if [ -n "$UPDEV" ] && [ -w "/sys/class/net/br-iptv/brif/$UPDEV/isolated" ]; then
+			echo 1 > "/sys/class/net/br-iptv/brif/$UPDEV/isolated" 2>/dev/null || true
+		fi
 		MDEV="pon0.$MCAST_VID"
 		if [ -d "/sys/class/net/br-iptv/brif/$MDEV" ]; then
 			[ -w "/sys/class/net/br-iptv/brif/$MDEV/isolated" ] && \
 				echo 1 > "/sys/class/net/br-iptv/brif/$MDEV/isolated" 2>/dev/null || true
 			[ -w "/sys/class/net/br-iptv/brif/$MDEV/unicast_flood" ] && \
 				echo 0 > "/sys/class/net/br-iptv/brif/$MDEV/unicast_flood" 2>/dev/null || true
+			[ -w "/sys/class/net/br-iptv/brif/$MDEV/broadcast_flood" ] && \
+				echo 0 > "/sys/class/net/br-iptv/brif/$MDEV/broadcast_flood" 2>/dev/null || true
 			[ -w "/sys/class/net/br-iptv/brif/$MDEV/learning" ] && \
 				echo 0 > "/sys/class/net/br-iptv/brif/$MDEV/learning" 2>/dev/null || true
+			[ -w "/sys/class/net/br-iptv/brif/$MDEV/multicast_router" ] && \
+				echo 0 > "/sys/class/net/br-iptv/brif/$MDEV/multicast_router" 2>/dev/null || true
 		fi
 	fi
-	exit 0
+	[ "$MODE" = "hybrid" ] || exit 0
 fi
 
-if [ "$MODE" = "l3_fusion" ]; then
+if [ "$MODE" = "l3_fusion" ] || [ "$MODE" = "hybrid" ]; then
 	TABLE_ID="$(uci -q get rtl9617c_iptv_v2.uplink.ip4table 2>/dev/null || echo 108)"
 	case "$TABLE_ID" in
 		''|*[!0-9]*) TABLE_ID=108 ;;

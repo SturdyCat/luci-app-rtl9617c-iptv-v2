@@ -1387,3 +1387,66 @@ msgstr "上传本地文件（.m3u / .txt）"
 msgid "Valid Multicast"
 msgstr "有效组播"
 
+msgid "Active · Hybrid"
+msgstr "已启用 · 混合模式"
+
+msgid "Bridge PON IPTV VLAN(s) directly to selected LAN port(s) via br-iptv for operator STBs requiring ISP DHCP/auth passthrough. Can run alongside L3 br-lan distribution."
+msgstr "通过 br-iptv 将 PON IPTV VLAN 直接二层桥接至指定 LAN 口，供需要直连运营商认证/点播的物理机顶盒使用（可与三层 br-lan 分发同时开启）。"
+
+msgid "Capabilities are combinable: enable L2 STB port passthrough, L3 br-lan distribution (HTTP Unicast Proxy / omcproxy / PE M2U), or both simultaneously in Hybrid mode."
+msgstr "以下能力可自由组合：可单独启用二层机顶盒网口透传、单独启用三层 br-lan 局域网分发（HTTP 转单播 / omcproxy / PE M2U），或同时开启进入混合双栖模式。"
+
+msgid "Carry Internet (untagged) and IPTV (802.1Q tagged VLAN) over one Ethernet cable to a smart switch or STB. Can run alongside L3 br-lan distribution."
+msgstr "单根网线同时承载上网（不带标签）与 IPTV（带 802.1Q VLAN 标签）至下级网管交换机或机顶盒（可与三层 br-lan 分发同时开启）。"
+
+msgid "Combinable"
+msgstr "可组合"
+
+msgid "Enable \"L3 Fusion & br-lan Unicast\" on the Overview & Topology tab (standalone or combined with L2 STB passthrough in Hybrid mode) so the router has an L3 IPTV interface."
+msgstr "请在“总览与拓扑”页开启“三层融合与 br-lan 转单播”（可单独开启，或与二层网口透传组合为混合模式），使路由器具备三层 IPTV 接入接口。"
+
+msgid "Enable \"L3 Fusion & br-lan Unicast\" to Activate"
+msgstr "开启“三层融合与 br-lan 转单播”后激活"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Hybrid L2 + L3 Mode Active (STB Port Passthrough + br-lan Unicast Proxy)"
+msgstr "已启用混合双栖模式（物理机顶盒网口透传 + br-lan 局域网转单播）"
+
+msgid "Hybrid L2+L3"
+msgstr "混合 L2+L3"
+
+msgid "Hybrid: L2 Passthrough + L3 br-lan"
+msgstr "混合模式：L2 透传 + L3 局域网分发"
+
+msgid "L2 · Combinable"
+msgstr "L2 硬件桥接 · 可组合"
+
+msgid "L3 Fusion & br-lan Unicast"
+msgstr "三层融合与 br-lan 转单播"
+
+msgid "L3 Uplink Capability Required"
+msgstr "需要启用三层 IPTV 接入能力"
+
+msgid "Lane 1 · L3 Multicast Proxy (omcproxy via br-iptv)"
+msgstr "通道 1 · 三层组播转发（omcproxy 经 br-iptv）"
+
+msgid "Pure L2 Dedicated STB"
+msgstr "纯二层 · 独立机顶盒口"
+
+msgid "Pure L2 Single-Line VLAN"
+msgstr "纯二层 · 单线复用 VLAN"
+
+msgid "Pure L3 Fusion"
+msgstr "纯三层融合模式"
+
+msgid "Terminate IPTV at L3 (Static / Option 60 & 121 / PPPoE) for br-lan HTTP Unicast Proxy (MSD/FCC), L3 Multicast, and PE M2U. Combine with L2 Passthrough for Hybrid mode."
+msgstr "在路由器三层终结 IPTV（支持静态哑 IP / Option 60 & 121 / PPPoE），为 br-lan 终端提供 HTTP 单播代理（MSD/FCC）、三层组播与 PE M2U；可与二层网口透传同时开启。"
+
+msgid "You can pre-configure PE M2U rules below; they activate automatically once L3 Fusion & br-lan Unicast is enabled on Overview & Topology (standalone or Hybrid)."
+msgstr "您可在下方预先添加 PE M2U 规则；在“总览与拓扑”页开启“三层融合与 br-lan 转单播”（独立或混合模式）后即自动激活下发。"
+
+msgid "br-iptv bridges the selected STB port(s) directly to PON IPTV VLAN(s) while also serving as the router L3 uplink for br-lan HTTP Unicast Proxy & omcproxy. Tip: if your physical STB authenticates via DHCP/PPPoE, choose Static IPv4 (dummy IP) on the router L3 side to avoid session conflicts, and do not clone the physical STB MAC onto br-iptv."
+msgstr "br-iptv 会将所选机顶盒网口直连桥接至 PON IPTV VLAN，同时作为路由器的三层上行口供 br-lan HTTP 转单播与 omcproxy 使用。提示：若物理机顶盒自行做 DHCP/PPPoE 认证，路由器三层协议建议选“静态 IPv4（伪 IP）”仅发 IGMP 加组以避免抢号冲突，且切勿将机顶盒 MAC 克隆到 br-iptv。"
+
