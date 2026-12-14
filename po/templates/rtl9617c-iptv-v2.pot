@@ -1181,7 +1181,7 @@ msgstr ""
 msgid "rtp2httpd fetches, auto-rewrites, and serves this playlist to /player and /playlist.m3u."
 msgstr ""
 
-msgid "Beijing Unicom (3961 + 4000 · Shared WAN)"
+msgid "Beijing Unicom Dual-VLAN (3964 + 4000 · DHCP)"
 msgstr ""
 
 msgid "Must differ from Internet WAN VLAN in L2 modes; L3 Fusion may share PPPoE WAN VLAN"

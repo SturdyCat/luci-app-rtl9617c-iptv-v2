@@ -1186,8 +1186,8 @@ msgstr "rtl9617c-pe 内核驱动未加载"
 msgid "rtp2httpd fetches, auto-rewrites, and serves this playlist to /player and /playlist.m3u."
 msgstr "rtp2httpd 将自动拉取、改写此播放列表，并直接提供给 /player 播放器与 /playlist.m3u。"
 
-msgid "Beijing Unicom (3961 + 4000 · Shared WAN)"
-msgstr "北京联通双 VLAN（3961 + 4000 · 复用宽带 VLAN）"
+msgid "Beijing Unicom Dual-VLAN (3964 + 4000 · DHCP)"
+msgstr "北京联通双 VLAN（3964 + 4000 · DHCP）"
 
 msgid "Must differ from Internet WAN VLAN in L2 modes; L3 Fusion may share PPPoE WAN VLAN"
 msgstr "二层桥接模式不可与宽带 VLAN 相同；三层融合模式可复用 PPPoE 宽带 VLAN"

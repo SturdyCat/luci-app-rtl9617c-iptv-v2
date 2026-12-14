@@ -96,9 +96,9 @@ var ISP_PRESETS = [
 	},
 	{
 		id: 'bj_cu_dual',
-		label: _('Beijing Unicom (3961 + 4000 · Shared WAN)'),
+		label: _('Beijing Unicom Dual-VLAN (3964 + 4000 · DHCP)'),
 		apply: {
-			l2_mode: 'off', l3_enabled: true, upstream_tagged: true, upstream_vid: '3961', mcast_vid: '4000',
+			l3_enabled: true, upstream_tagged: true, upstream_vid: '3964', mcast_vid: '4000',
 			upstream_pcp: '', mcast_pcp: '', l3_proto: 'dhcp', auth_type: 'none',
 			l3_vendorid: '', reqopts: '1 3 6 15 28 33 121 249',
 			ip4table: 108, sync_opt121_main: true
