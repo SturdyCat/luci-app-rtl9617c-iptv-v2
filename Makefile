@@ -2,11 +2,14 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-iptv-v2
 PKG_VERSION:=2.2.0
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 PKG_CONFIG_DEPENDS:= \
-	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY
+	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY \
+	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD \
+	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_MSD_LITE \
+	CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_UDPXY
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -46,7 +49,10 @@ define Package/luci-app-rtl9617c-iptv-v2
   PKGARCH:=all
   DEPENDS:=@TARGET_rtl9617c \
     +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
-    +rtl9617c-iptv-m2u-joiner +rtl9617c-iptv-msd +rtp2httpd +msd_lite +udpxy \
+    +rtl9617c-iptv-m2u-joiner +rtl9617c-iptv-msd \
+    +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD:rtp2httpd \
+    +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_MSD_LITE:msd_lite \
+    +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_UDPXY:udpxy \
     +PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY:omcproxy
   URL:=https://github.com/crysister/luci-app-rtl9617c-iptv-v2
 endef
@@ -59,6 +65,30 @@ define Package/luci-app-rtl9617c-iptv-v2/config
     help
       Pulls in omcproxy for IGMPv3/MLDv2 L3 multicast proxying accelerated
       by RTL9617C L3FE MCE hardware replication.
+
+  config PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD
+    bool "Include rtp2httpd multicast/FCC/RTSP HTTP proxy backend"
+    depends on PACKAGE_luci-app-rtl9617c-iptv-v2
+    default y
+    help
+      Pulls in rtp2httpd as an optional HTTP unicast proxy backend alongside
+      the built-in rtl9617c-iptv-msd hub. Provided by rtl9617c-packages on
+      OpenWrt and by feeds/packages on ImmortalWrt.
+
+  config PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_MSD_LITE
+    bool "Include msd_lite multicast HTTP proxy backend"
+    depends on PACKAGE_luci-app-rtl9617c-iptv-v2
+    default y
+    help
+      Pulls in msd_lite as an optional HTTP unicast proxy backend. Provided
+      by rtl9617c-packages on OpenWrt and by feeds/packages on ImmortalWrt.
+
+  config PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_UDPXY
+    bool "Include udpxy legacy multicast HTTP proxy backend"
+    depends on PACKAGE_luci-app-rtl9617c-iptv-v2
+    default y
+    help
+      Pulls in udpxy as an optional lightweight UDP-to-HTTP proxy backend.
 endef
 
 define Package/luci-app-rtl9617c-iptv-v2/description
@@ -76,10 +106,15 @@ endef
 define Package/luci-i18n-rtl9617c-iptv-v2-zh-cn
   SECTION:=luci
   CATEGORY:=LuCI
-  SUBMENU:=3. Applications
-  TITLE:=Translation for luci-app-rtl9617c-iptv-v2 - 中文 (Chinese)
+  TITLE:=luci-app-rtl9617c-iptv-v2 - zh-cn translation
+  HIDDEN:=1
+  DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)
+  DEPENDS:=luci-app-rtl9617c-iptv-v2
   PKGARCH:=all
-  DEPENDS:=+luci-app-rtl9617c-iptv-v2
+endef
+
+define Package/luci-i18n-rtl9617c-iptv-v2-zh-cn/description
+  Translation for luci-app-rtl9617c-iptv-v2 - 简体中文 (Simplified Chinese)
 endef
 
 define Build/Prepare
@@ -139,7 +174,31 @@ define Package/luci-app-rtl9617c-iptv-v2/install
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/rtl9617c-iptv-v2/m2u.js $(1)/www/luci-static/resources/view/rtl9617c-iptv-v2/m2u.js
 endef
 
+define Package/luci-app-rtl9617c-iptv-v2/postinst
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ]; then
+	rm -f /tmp/luci-indexcache.*
+	rm -rf /tmp/luci-modulecache/
+	/etc/init.d/rpcd reload 2>/dev/null || true
+fi
+exit 0
+endef
+
+define Package/luci-app-rtl9617c-iptv-v2/prerm
+#!/bin/sh
+if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ]; then
+	[ -x /etc/init.d/rtl9617c-iptv-v2 ] && /etc/init.d/rtl9617c-iptv-v2 stop 2>/dev/null || true
+	rm -f /tmp/luci-indexcache.*
+	rm -rf /tmp/luci-modulecache/
+	/etc/init.d/rpcd reload 2>/dev/null || true
+fi
+exit 0
+endef
+
 define Package/luci-i18n-rtl9617c-iptv-v2-zh-cn/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	echo "uci set luci.languages.zh_cn='简体中文 (Simplified Chinese)'; uci commit luci" \
+		> $(1)/etc/uci-defaults/luci-i18n-rtl9617c-iptv-v2-zh-cn
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
 	$(STAGING_DIR_HOSTPKG)/bin/po2lmo ./po/zh_Hans/rtl9617c-iptv-v2.po \
 		$(1)/usr/lib/lua/luci/i18n/rtl9617c-iptv-v2.zh-cn.lmo
