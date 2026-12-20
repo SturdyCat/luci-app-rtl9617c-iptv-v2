@@ -322,25 +322,6 @@ jobs:
             openwrt/dl
           key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
 
-      - name: 收集 .apk/.ipk 产物
-        id: collect
-        run: |
-          set -uo pipefail
-          mkdir -p artifacts
-          find openwrt/bin -type f \( -name '*.apk' -o -name '*.ipk' \) -print -exec cp -v {} artifacts/ \; 2>&1 || true
-          count=$(find artifacts -type f \( -name '*.apk' -o -name '*.ipk' \) | wc -l)
-          echo "收集到 $count 个包产物"
-          if [ "$count" -lt 4 ]; then
-            echo "::error::仅收集到 $count 个包产物（期望 ≥4），诊断 bin 目录："
-            find openwrt/bin -maxdepth 4 2>/dev/null | head -30 | while IFS= read -r d; do echo "::error::BIN $d"; done || echo "::error::BIN openwrt/bin 不存在"
-            find openwrt -type f \( -name '*.apk' -o -name '*.ipk' \) 2>/dev/null | head -10 | while IFS= read -r f; do echo "::error::PKG $f"; done
-            exit 1
-          fi
-          cd artifacts
-          sha256sum *.apk *.ipk > SHA256SUMS 2>/dev/null || sha256sum *.apk > SHA256SUMS
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-          ls -lh
-
       - name: 计算发布 tag
         id: rel
         env:
@@ -362,27 +343,64 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "发布 tag: $tag"
 
-      - name: 创建 GitHub Release 并上传 .apk
+      - name: 筛选本仓库包并打包一键安装 bundle
+        id: collect
+        run: |
+          set -uo pipefail
+          mkdir -p bundle
+          # 只发布本仓库的 4 个包；依赖闭包产物（luci-base/rpcd/ucode 等）
+          # 目标固件已自带，不随 bundle 发布。
+          MISS=0
+          for pat in \
+            luci-app-rtl9617c-iptv-v2- \
+            luci-i18n-rtl9617c-iptv-v2-zh-cn- \
+            rtl9617c-iptv-msd- \
+            rtl9617c-iptv-m2u-joiner-; do
+            f=$(find openwrt/bin -type f -name "${pat}*.apk" 2>/dev/null | head -n1)
+            if [ -n "$f" ]; then
+              cp -v "$f" bundle/
+            else
+              echo "::error::未找到本仓库包 ${pat}*.apk"
+              find openwrt/bin -maxdepth 4 2>/dev/null | head -25 | while IFS= read -r d; do echo "::error::BIN $d"; done
+              MISS=1
+            fi
+          done
+          [ "$MISS" = "0" ] || exit 1
+          cp pkgsrc/scripts/install.sh bundle/install.sh
+          (cd bundle && sha256sum *.apk > SHA256SUMS)
+          tar -czf "rtl9617c-iptv-v2-${{ steps.rel.outputs.tag }}.tar.gz" -C . bundle
+          BUNDLE="rtl9617c-iptv-v2-${{ steps.rel.outputs.tag }}.tar.gz"
+          sha256sum "$BUNDLE" > "${BUNDLE}.sha256"
+          echo "bundle=$BUNDLE" >> "$GITHUB_OUTPUT"
+          echo "=== bundle 内容 ==="
+          tar -tzf "$BUNDLE"
+          ls -lh "$BUNDLE"
+
+      - name: 创建 GitHub Release 并上传 bundle
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.rel.outputs.tag }}
           name: luci-app-rtl9617c-iptv-v2 ${{ steps.rel.outputs.tag }}
           files: |
-            artifacts/*.apk
-            artifacts/*.ipk
-            artifacts/SHA256SUMS
-          fail_on_unmatched_files: false
+            ${{ steps.collect.outputs.bundle }}
+            ${{ steps.collect.outputs.bundle }}.sha256
+          fail_on_unmatched_files: true
           generate_release_notes: true
           body: |
             RTL9617C (Taurus, aarch64_cortex-a53) 交叉编译产物，基于 ImmortalWrt rtl9617c 主树
             `@${{ env.OWRT_COMMIT }}`，target `${{ env.TARGET }}/${{ env.SUBTARGET }}`。
 
-            包管理格式：apk（主树已迁移 apk-tools，不再生成 opkg/ipk）。
+            包管理格式：apk（新版 ImmortalWrt rtl9617c 固件均为 apk 包管理，非 opkg）。
 
-            包含软件包：
+            bundle 内含 4 个包 + 一键安装脚本 install.sh + SHA256SUMS：
             - `luci-app-rtl9617c-iptv-v2` — LuCI 控制界面 / ucode / rpcd
             - `luci-i18n-rtl9617c-iptv-v2-zh-cn` — 简体中文语言包
             - `rtl9617c-iptv-msd` — C11 组播/FCC/RTSP 转 HTTP 单播 Hub
             - `rtl9617c-iptv-m2u-joiner` — PE 0-CPU M2U IGMP 成员守护
 
-            安装：`apk add --allow-untrusted ./<包名>.apk`；校验：`sha256sum -c SHA256SUMS`。
+            一键安装（覆盖系统旧版本，uci 配置保留）：
+            ```sh
+            tar -xzf rtl9617c-iptv-v2-*.tar.gz
+            scp bundle/* root@192.168.99.1:/tmp/
+            ssh root@192.168.99.1 'sh /tmp/install.sh'
+            ```
