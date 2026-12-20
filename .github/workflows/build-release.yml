@@ -128,15 +128,27 @@ jobs:
 
       - name: 编译目标包
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cd openwrt
+          LOG=/tmp/ipk-build.log
+          : > "$LOG"
+          fail=0
           # 先编译 host 工具：i18n 包 install 阶段依赖 luci-base/host 产出的 po2lmo
-          make -j"$(nproc)" package/luci-base/host/compile
-          make -j"$(nproc)" \
-            package/rtl9617c-iptv-m2u-joiner/compile \
-            package/rtl9617c-iptv-msd/compile \
-            package/luci-app-rtl9617c-iptv-v2/compile \
-            package/luci-i18n-rtl9617c-iptv-v2-zh-cn/compile
+          make -j"$(nproc)" package/luci-base/host/compile 2>&1 | tee -a "$LOG" || fail=1
+          if [ "$fail" -eq 0 ]; then
+            make -j"$(nproc)" \
+              package/rtl9617c-iptv-m2u-joiner/compile \
+              package/rtl9617c-iptv-msd/compile \
+              package/luci-app-rtl9617c-iptv-v2/compile \
+              package/luci-i18n-rtl9617c-iptv-v2-zh-cn/compile 2>&1 | tee -a "$LOG" || fail=1
+          fi
+          if [ "$fail" -ne 0 ]; then
+            echo "=== 编译失败，错误摘要（写入 annotation）==="
+            grep -nE '(Error [0-9]|error:|fatal error|No rule to make target|\*\*\*|not found|Cannot find|Package .* is missing|undefined reference)' "$LOG" \
+              | sort -u | head -25 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -20 "$LOG" | while IFS= read -r line; do echo "::error::LOG $line"; done
+            exit 1
+          fi
 
       - name: 收集 .ipk 产物
         id: collect
