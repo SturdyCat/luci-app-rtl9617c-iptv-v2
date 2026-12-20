@@ -1,4 +1,4 @@
-name: Build & Release (OpenWrt packages)
+name: Build & Release (apk)
 
 # 交叉编译 luci-app-rtl9617c-iptv-v2 及其配套包，产出可安装的 .apk 包
 # （主树基于新版 ImmortalWrt，包管理器已从 opkg/ipk 迁移到 apk-tools），
