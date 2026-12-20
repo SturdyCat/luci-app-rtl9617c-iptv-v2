@@ -144,6 +144,10 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-rtl9617c-iptv-v2-zh-cn=y
           CONFIG_PACKAGE_rtl9617c-iptv-msd=y
           CONFIG_PACKAGE_rtl9617c-iptv-m2u-joiner=y
+          # 语言包为 HIDDEN 包（Kconfig 无 prompt），其值由 DEFAULT 表达式
+          # 决定；显式 =y 会被 defconfig 丢弃。启用语言符号使
+          # DEFAULT:=LUCI_LANG_zh_Hans||... 为真，语言包才会被构建。
+          CONFIG_LUCI_LANG_zh_Hans=y
           # 可选后端由独立软件包提供，单包构建不需要它们，关闭以避免额外依赖与体积
           # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY is not set
           # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD is not set
