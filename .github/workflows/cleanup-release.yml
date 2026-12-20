@@ -27,17 +27,30 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -x
-          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id')
+          if ! gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id' > /tmp/relid.txt 2>/tmp/relid.err; then
+            echo "::error::查询 release 失败: $(head -c 400 /tmp/relid.err)"
+            exit 1
+          fi
+          RELEASE_ID=$(cat /tmp/relid.txt)
           echo "release id: $RELEASE_ID"
-          gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets?per_page=100" \
-            --jq '.[] | "\(.id) \(.name)"' | tee /tmp/assets.txt
+          if ! gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"' > /tmp/assets.txt 2>/tmp/assets.err; then
+            echo "::error::列出资产失败: $(head -c 400 /tmp/assets.err)"
+            exit 1
+          fi
+          cat /tmp/assets.txt
+          DELFAIL=0
           while IFS=' ' read -r aid name; do
             [ -n "$aid" ] || continue
             case "$name" in
               rtl9617c-iptv-v2-*) echo "保留: $name"; continue ;;
             esac
-            echo "删除: $name (id=$aid)"
-            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$aid" && echo "已删除"
+            if ! gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$aid" >/dev/null 2>/tmp/del.err; then
+              echo "::error::删除失败 $name (id=$aid): $(head -c 300 /tmp/del.err)"
+              DELFAIL=1
+            else
+              echo "已删除: $name"
+            fi
           done < /tmp/assets.txt
           echo "=== 清理后剩余资产 ==="
           gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" --jq '.[] | .name'
+          exit $DELFAIL
