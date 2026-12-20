@@ -130,7 +130,47 @@ jobs:
           echo "=== 目标与包配置确认 ==="
           grep -E '^CONFIG_TARGET_rtl9617c|^CONFIG_PACKAGE_(luci-app-rtl9617c-iptv-v2|luci-i18n-rtl9617c-iptv-v2-zh-cn|rtl9617c-iptv-(msd|m2u-joiner))=' .config
           echo "=== ffi 相关符号状态（确认未被重新启用）==="
+          grep -E 'FFI|libffi' .config | while IFS= read -r line; do echo "::warning::CFG $line"; done
           grep -E 'FFI|libffi' .config || echo "无 ffi 相关符号"
+          echo "=== libffi 反向依赖链（从启用的包回溯）==="
+          python3 - <<'PYEOF'
+          import re
+          info = open('tmp/.packageinfo').read()
+          blocks = re.split(r'\n(?=Package: )', info)
+          pkgs = {}
+          for b in blocks:
+              m = re.search(r'^Package: (\S+)\s*$', b, re.M)
+              d = re.search(r'^Depends: (.*)$', b, re.M)
+              if m:
+                  deps = []
+                  if d:
+                      deps = [x.lstrip('+') for x in d.group(1).split()]
+                  pkgs[m.group(1)] = deps
+          enabled = set()
+          for line in open('.config'):
+              m = re.match(r'^CONFIG_PACKAGE_(\S+)=[ym]', line)
+              if m:
+                  enabled.add(m.group(1))
+          rev = {}
+          for name, deps in pkgs.items():
+              for dep in deps:
+                  rev.setdefault(dep, set()).add(name)
+          chain, cur, seen = [], 'libffi', set()
+          while cur in rev:
+              nxt = sorted(p for p in rev[cur] if p in enabled)
+              if not nxt:
+                  chain.append(f"{cur} <- {sorted(rev[cur])[:8]} (均未启用)")
+                  break
+              chain.append(f"{cur} <- {nxt}")
+              if cur in seen or nxt[0] in seen:
+                  break
+              seen.add(cur)
+              cur = nxt[0]
+          out = ' | '.join(chain) if chain else '启用的包中无 libffi 依赖者'
+          print('DEPCHAIN:', out)
+          for part in re.findall(r'.{1,900}', out):
+              print(f'::warning::DEPCHAIN {part}')
+          PYEOF
 
       - name: 预下载全部依赖源码包（带重试）
         run: |
