@@ -1,0 +1,431 @@
+name: Build & Release (apk)
+
+# 交叉编译 luci-app-rtl9617c-iptv-v2 及其配套包，产出可安装的 .apk 包
+# （主树基于新版 ImmortalWrt，包管理器已从 opkg/ipk 迁移到 apk-tools），
+# 仅手动触发，发布 GitHub Release 提供下载。
+# 目标平台：Realtek RTL9617C (Taurus) / aarch64_cortex-a53 / ImmortalWrt (Linux 6.18)。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布用的 tag，例如 v2.2.0-r5（留空则按 tag 或 Makefile 版本推断）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 固定的 ImmortalWrt rtl9617c 主树 commit，保证构建可复现、缓存稳定。
+  # 更新方式：把这里替换为 https://github.com/crysister/rtl9617c-immortalwrt 的最新 master commit。
+  OWRT_REPO: https://github.com/crysister/rtl9617c-immortalwrt.git
+  OWRT_COMMIT: 83001fb01da2de1172306b55aa42953a5bf532c1
+  TARGET: rtl9617c
+  SUBTARGET: generic
+  DEVICE: youhua_pt1500_h01_2p5g
+  # download.pl 优先尝试的镜像（分号分隔）：sources.openwrt.org 对 GitHub runner
+  # 间歇性 403，且部分回退源已失效（zlib-ng/zlib 仓库已删除、git.openwrt.org 不可达）。
+  # 这两个镜像已实测托管全部所需源码包且哈希与主树一致。
+  DOWNLOAD_MIRROR: https://downloads.openwrt.org/sources;https://sources.immortalwrt.org
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout 包源码
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          path: pkgsrc
+
+      - name: 安装 OpenWrt 构建依赖
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            rsync swig unzip zlib1g-dev file wget xz-utils ccache
+
+      - name: 克隆固定版本的 ImmortalWrt rtl9617c 主树
+        run: |
+          set -euo pipefail
+          mkdir openwrt && cd openwrt
+          git init -q
+          git remote add origin "$OWRT_REPO"
+          git fetch --depth 1 origin "$OWRT_COMMIT"
+          git checkout -q --detach FETCH_HEAD
+          echo "构建主树: $(git rev-parse HEAD)"
+
+      - name: 恢复 toolchain 缓存
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3
+        with:
+          path: |
+            openwrt/staging_dir
+            openwrt/build_dir/toolchain-*
+            openwrt/.ccache
+            openwrt/dl
+          key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
+          restore-keys: |
+            owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-
+            owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-
+
+      - name: 更新并安装依赖 feeds
+        run: |
+          set -euo pipefail
+          cd openwrt
+          # 只需 luci / packages 两个上游 feed：
+          #  - luci     → luci-base、luci-base/host（提供 po2lmo）
+          #  - packages → rpcd-mod-ucode、ucode-mod-{fs,uci,ubus} 等依赖
+          # 本包自身不经过 feed，直接放到 package/ 下，避免拉取 rtl9617c feed 的全部 submodule。
+          ./scripts/feeds update luci packages
+          ./scripts/feeds install -a -p luci
+          ./scripts/feeds install -a -p packages
+          echo "依赖 feeds 就绪"
+
+      - name: 放置本包源码到 package/
+        run: |
+          set -euo pipefail
+          cd openwrt
+          PKGDIR="package/luci-app-rtl9617c-iptv-v2"
+          rm -rf "$PKGDIR"
+          mkdir -p "$PKGDIR"
+          cp -a "$GITHUB_WORKSPACE/pkgsrc/." "$PKGDIR/"
+          echo "源码已放置到 $PKGDIR"
+          head -n 6 "$PKGDIR/Makefile"
+
+      - name: patch 主树（ucode 调度边与 libffi InstallDev 路径）
+        run: |
+          set -euo pipefail
+          cd openwrt
+          python3 - <<'PYEOF'
+          # 1) ucode 的 ucode-mod-ffi 模块声明了 DEPENDS:=+libffi，metadata 生成
+          #    packagedeps 时不检查模块是否启用，导致 ucode 被启用时 libffi
+          #    被无条件调度编译。模块未启用，去掉依赖边即可（治本）。
+          p = 'package/utils/ucode/Makefile'
+          s = open(p).read()
+          assert '+libffi' in s, 'ucode Makefile 模式不符，主树可能已更新'
+          s = s.replace('ffi, FFI_SUPPORT, +libffi,', 'ffi, FFI_SUPPORT, ,')
+          open(p, 'w').write(s)
+          print('patched: package/utils/ucode/Makefile (断开 ucode-mod-ffi 的 libffi 依赖边)')
+          # 2) 兜底：本主树的包构建子目录命名为 rtl9617c，而 libffi 的
+          #    InstallDev 用 $(GNU_TARGET_NAME)*/fficonfig.h 匹配（展开为
+          #    aarch64-openwrt-linux*），不命中导致 install 失败。放宽为 */。
+          p = 'package/libs/libffi/Makefile'
+          s = open(p).read()
+          assert '$(GNU_TARGET_NAME)*/fficonfig.h' in s, 'libffi Makefile 模式不符，主树可能已更新'
+          s = s.replace('$(PKG_BUILD_DIR)/$(GNU_TARGET_NAME)*/fficonfig.h',
+                        '$(PKG_BUILD_DIR)/*/fficonfig.h')
+          open(p, 'w').write(s)
+          print('patched: package/libs/libffi/Makefile (InstallDev glob 放宽)')
+          PYEOF
+
+      - name: 生成 .config
+        run: |
+          set -euo pipefail
+          cd openwrt
+          cat > .config <<EOF
+          CONFIG_TARGET_${TARGET}=y
+          CONFIG_TARGET_${TARGET}_${SUBTARGET}=y
+          CONFIG_TARGET_${TARGET}_${SUBTARGET}_DEVICE_${DEVICE}=y
+          CONFIG_CCACHE=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2=y
+          CONFIG_PACKAGE_luci-i18n-rtl9617c-iptv-v2-zh-cn=y
+          CONFIG_PACKAGE_rtl9617c-iptv-msd=y
+          CONFIG_PACKAGE_rtl9617c-iptv-m2u-joiner=y
+          # 语言包为 HIDDEN 包（Kconfig 无 prompt），其值由 DEFAULT 表达式
+          # 决定；显式 =y 会被 defconfig 丢弃。启用语言符号使
+          # DEFAULT:=LUCI_LANG_zh_Hans||... 为真，语言包才会被构建。
+          CONFIG_LUCI_LANG_zh_Hans=y
+          # 可选后端由独立软件包提供，单包构建不需要它们，关闭以避免额外依赖与体积
+          # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_OMCPROXY is not set
+          # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD is not set
+          # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_MSD_LITE is not set
+          # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_UDPXY is not set
+          # ucode FFI 模块会拉入 libffi（其 install 曾在 CI 失败），本应用不需要
+          # CONFIG_PACKAGE_ucode-mod-ffi is not set
+          # CONFIG_PACKAGE_libffi is not set
+          EOF
+          make defconfig
+          echo "=== 目标与包配置确认 ==="
+          grep -E '^CONFIG_TARGET_rtl9617c|^CONFIG_PACKAGE_(luci-app-rtl9617c-iptv-v2|luci-i18n-rtl9617c-iptv-v2-zh-cn|rtl9617c-iptv-(msd|m2u-joiner))=' .config
+          echo "=== ffi 相关符号状态（确认未被重新启用）==="
+          grep -E 'FFI|libffi' .config | while IFS= read -r line; do echo "::warning::CFG $line"; done
+          grep -E 'FFI|libffi' .config || echo "无 ffi 相关符号"
+          echo "=== libffi 反向依赖链（从启用的包回溯）==="
+          python3 - <<'PYEOF'
+          import re
+          def parse_deps(line):
+              out = []
+              for t in line.split():
+                  t = t.split('/')[0]      # 剥离 /host 等变体后缀
+                  if ':' in t:
+                      t = t.split(':')[-1] # 剥离条件前缀 +COND:pkg
+                  t = t.lstrip('+')
+                  if t:
+                      out.append(t)
+              return out
+          info = open('tmp/.packageinfo').read()
+          blocks = re.split(r'\n(?=Package: )', info)
+          pkgs = {}
+          for b in blocks:
+              m = re.search(r'^Package: (\S+)\s*$', b, re.M)
+              if not m:
+                  continue
+              deps = []
+              for field in ('Depends', 'Build-Depends'):
+                  d = re.search(r'^%s: (.*)$' % field, b, re.M)
+                  if d:
+                      deps += parse_deps(d.group(1))
+              pkgs[m.group(1)] = deps
+          enabled = set()
+          for line in open('.config'):
+              m = re.match(r'^CONFIG_PACKAGE_(\S+)=[ym]', line)
+              if m:
+                  enabled.add(m.group(1))
+          rev = {}
+          for name, deps in pkgs.items():
+              for dep in deps:
+                  rev.setdefault(dep, set()).add(name)
+          paths = []
+          def walk(cur, seen):
+              for p in sorted(rev.get(cur, ())):
+                  if p in seen or len(paths) >= 4:
+                      return
+                  if p in enabled:
+                      paths.append([p, cur])
+                  walk(p, seen | {p})
+          walk('libffi', {'libffi'})
+          if paths:
+              out = ' ;; '.join(' <- '.join(p) for p in paths)
+          else:
+              out = 'packageinfo（含 Build-Depends）中无 libffi 依赖者'
+          for part in re.findall(r'.{1,900}', out, re.S):
+              print(f'::warning::DEPCHAIN {part}'.replace('\n', ' '))
+          PYEOF
+
+      - name: 预下载全部依赖源码包（带重试）
+        run: |
+          set -uo pipefail
+          cd openwrt
+          LOG=/tmp/ipk-build.log
+          : > "$LOG"
+          ok=0
+          for i in 1 2 3 4 5 6 7 8; do
+            echo "=== 源码包下载尝试 $i/8 ==="
+            if make download -j"$(nproc)" V=s 2>&1 | tee -a "$LOG"; then ok=1; break; fi
+            echo "尝试 $i 失败，60 秒后重试（上游镜像可能限流）"
+            sleep 60
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "=== 下载失败，错误摘要（写入 annotation）==="
+            grep -nE '(curl: \([0-9]+\)|wget.*error|ERROR:|Hash mismatch|Download failed|No such file|404|403)' "$LOG" \
+              | sort -u | head -10 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -80 "$LOG" | while IFS= read -r line; do echo "::error::LOG $line"; done
+            exit 1
+          fi
+          echo "=== 源码包全部就绪 ==="
+          ls dl | wc -l
+
+      - name: 编译 toolchain
+        run: |
+          set -uo pipefail
+          cd openwrt
+          LOG=/tmp/ipk-build.log
+          make -j"$(nproc)" toolchain/compile 2>&1 | tee "$LOG"
+          echo "toolchain 就绪"
+
+      - name: 编译目标包
+        run: |
+          set -uo pipefail
+          cd openwrt
+          LOG=/tmp/ipk-build.log
+          : > "$LOG"
+          # 先编译 host 工具：i18n 包 install 阶段依赖 luci-base/host 产出的 po2lmo
+          make -j"$(nproc)" V=s package/luci-base/host/compile 2>&1 | tee -a "$LOG" || true
+          # 4 个包定义在同一目录（package/luci-app-rtl9617c-iptv-v2），
+          # 目录级 compile 目标会构建其中全部选中的包；
+          # 包名级目标（如 package/rtl9617c-iptv-msd/compile）不存在。
+          if make -j"$(nproc)" V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG"; then
+            echo "=== 编译成功 ==="
+            echo "包产物总数: $(find bin -type f \( -name '*.apk' -o -name '*.ipk' \) 2>/dev/null | wc -l)"
+            find bin -type f \( -name '*.apk' -o -name '*.ipk' \) 2>/dev/null | head -14 | while IFS= read -r f; do echo "::warning::PKG $f"; done
+            exit 0
+          fi
+          echo "=== 并行编译失败，单线程重跑获取线性日志 ==="
+          make -j1 V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG" || true
+          echo "=== 编译失败，诊断输出（annotation）==="
+          # 1) make 错误行
+          grep -nE '(Error [0-9]+|error:|fatal error|No rule to make target|Cannot find|undefined reference)' "$LOG" \
+            | grep -v 'Looking for' | sort -u | tail -2 | while IFS= read -r line; do echo "::error::ERR $line"; done
+          # 2) libffi 在最终依赖图（tmp/.packagedeps）里的调度边：行首=被编译的包，右侧=其先决条件
+          grep -n 'libffi' tmp/.packagedeps 2>/dev/null | cut -d: -f1 | sort -un | head -2 | while IFS= read -r ln; do
+            line=$(sed -n "${ln}p" tmp/.packagedeps)
+            echo "::error::DEPS line=$ln START $(echo "$line" | cut -c1-250)"
+            echo "::error::DEPS line=$ln AROUND $(echo "$line" | grep -o '.\{0,150\}libffi.\{0,150\}' | head -1)"
+          done
+          [ -f tmp/.packagedeps ] || echo "::error::DEPS tmp/.packagedeps 不存在"
+          # 3) OpenWrt 失败包的详细编译日志（logs/ 目录，失败时生成）
+          if compgen -G "logs/package/*/compile-*.txt" >/dev/null; then
+            ls logs/package/*/compile-*.txt | head -3 | while IFS= read -r f; do
+              echo "::error::PKGLOG $f :: $(tail -c 700 "$f" | tr '\n' ' ' | tr -s ' ' | cut -c1-750)"
+            done
+          else
+            echo "::error::PKGLOG 无 logs/package 编译日志"
+          fi
+          exit 1
+
+      - name: 上传构建日志（供诊断）
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-logs
+          path: |
+            /tmp/ipk-build.log
+            openwrt/logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: 回传诊断日志到仓库
+        if: always()
+        run: |
+          set -uo pipefail
+          cd pkgsrc
+          git config user.email "actions@github.com"
+          git config user.name "github-actions[bot]"
+          git remote set-url origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          mkdir -p .diag
+          [ -f /tmp/ipk-build.log ] && gzip -c /tmp/ipk-build.log > .diag/ipk-build.log.gz
+          cp ../openwrt/.config .diag/config.txt 2>/dev/null || true
+          grep -n 'libffi' ../openwrt/tmp/.packagedeps > .diag/packagedeps-libffi.txt 2>/dev/null || true
+          find ../openwrt/bin -maxdepth 4 2>/dev/null > .diag/bin-tree.txt || true
+          echo "run: ${{ github.run_id }}  commit: ${{ github.sha }}" > .diag/meta.txt
+          git add -A .diag
+          git diff --cached --quiet || git commit -m "diag: 构建日志回传 (run ${{ github.run_id }})"
+          git push -f origin "HEAD:refs/heads/diag/latest" || echo "::warning::日志回传 push 失败"
+
+      - name: 保存 toolchain 缓存（失败也保存）
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3
+        with:
+          path: |
+            openwrt/staging_dir
+            openwrt/build_dir/toolchain-*
+            openwrt/.ccache
+            openwrt/dl
+          key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
+
+      - name: 计算发布 tag
+        id: rel
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-}"
+          if [ -z "$tag" ]; then
+            case "$REF_NAME" in
+              v*) tag="$REF_NAME" ;;
+              *)
+                ver=$(sed -n 's/^PKG_VERSION:=//p' pkgsrc/Makefile | head -n1)
+                rel=$(sed -n 's/^PKG_RELEASE:=//p' pkgsrc/Makefile | head -n1)
+                tag="v${ver}-r${rel}"
+                ;;
+            esac
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "发布 tag: $tag"
+
+      - name: 筛选本仓库包并打包一键安装 bundle
+        id: collect
+        run: |
+          set -uo pipefail
+          mkdir -p bundle
+          # 只发布本仓库的 4 个包；依赖闭包产物（luci-base/rpcd/ucode 等）
+          # 目标固件已自带，不随 bundle 发布。
+          MISS=0
+          for pat in \
+            luci-app-rtl9617c-iptv-v2- \
+            luci-i18n-rtl9617c-iptv-v2-zh-cn- \
+            rtl9617c-iptv-msd- \
+            rtl9617c-iptv-m2u-joiner-; do
+            f=$(find openwrt/bin -type f -name "${pat}*.apk" 2>/dev/null | head -n1)
+            if [ -n "$f" ]; then
+              cp -v "$f" bundle/
+            else
+              echo "::error::未找到本仓库包 ${pat}*.apk"
+              find openwrt/bin -maxdepth 4 2>/dev/null | head -25 | while IFS= read -r d; do echo "::error::BIN $d"; done
+              MISS=1
+            fi
+          done
+          [ "$MISS" = "0" ] || exit 1
+          cp pkgsrc/scripts/install.sh bundle/install.sh
+          cp pkgsrc/scripts/update.sh bundle/update.sh
+          (cd bundle && sha256sum *.apk > SHA256SUMS)
+          tar -czf "rtl9617c-iptv-v2-${{ steps.rel.outputs.tag }}.tar.gz" -C . bundle
+          BUNDLE="rtl9617c-iptv-v2-${{ steps.rel.outputs.tag }}.tar.gz"
+          sha256sum "$BUNDLE" > "${BUNDLE}.sha256"
+          echo "bundle=$BUNDLE" >> "$GITHUB_OUTPUT"
+          echo "=== bundle 内容 ==="
+          tar -tzf "$BUNDLE"
+          ls -lh "$BUNDLE"
+
+      - name: 清理 Release 上的历史散装资产
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          TAG="${{ steps.rel.outputs.tag }}"
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id // empty')
+          [ -n "$RELEASE_ID" ] || { echo "无既有 release，跳过清理"; exit 0; }
+          gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | select(.name | startswith("rtl9617c-iptv-v2-") | not) | "\(.id) \(.name)"' \
+            > /tmp/old_assets.txt || { echo "::error::列出资产失败"; cat /tmp/old_assets.txt; exit 1; }
+          while IFS=' ' read -r aid name; do
+            [ -n "$aid" ] || continue
+            if gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$aid" >/dev/null 2>&1; then
+              echo "已删除: $name"
+            else
+              echo "::error::删除失败: $name (id=$aid)"
+            fi
+          done < /tmp/old_assets.txt
+          echo "清理完成"
+
+      - name: 创建 GitHub Release 并上传 bundle
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: luci-app-rtl9617c-iptv-v2 ${{ steps.rel.outputs.tag }}
+          files: |
+            ${{ steps.collect.outputs.bundle }}
+            ${{ steps.collect.outputs.bundle }}.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            RTL9617C (Taurus, aarch64_cortex-a53) 交叉编译产物，基于 ImmortalWrt rtl9617c 主树
+            `@${{ env.OWRT_COMMIT }}`，target `${{ env.TARGET }}/${{ env.SUBTARGET }}`。
+
+            包管理格式：apk（新版 ImmortalWrt rtl9617c 固件均为 apk 包管理，非 opkg）。
+
+            bundle 内含 4 个包 + install.sh（路由器端）+ update.sh（本机一键更新）+ SHA256SUMS：
+            - `luci-app-rtl9617c-iptv-v2` — LuCI 控制界面 / ucode / rpcd
+            - `luci-i18n-rtl9617c-iptv-v2-zh-cn` — 简体中文语言包
+            - `rtl9617c-iptv-msd` — C11 组播/FCC/RTSP 转 HTTP 单播 Hub
+            - `rtl9617c-iptv-m2u-joiner` — PE 0-CPU M2U IGMP 成员守护
+
+            一键更新（在本机运行，自动传输 + 远程安装 + 成功后自动清理，覆盖旧版本，uci 配置保留）：
+            ```sh
+            tar -xzf rtl9617c-iptv-v2-*.tar.gz
+            cd bundle
+            sh update.sh 192.168.99.1
+            ```
+            注意：新版 OpenSSH scp 默认走 SFTP，OpenWrt/Dropbear 需传统 SCP 协议，
+            手动 scp 必须加 -O：`scp -O bundle/* root@192.168.99.1:/tmp/`（update.sh 已自动处理）。
