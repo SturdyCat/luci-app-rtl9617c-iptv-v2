@@ -30,6 +30,10 @@ env:
   TARGET: rtl9617c
   SUBTARGET: generic
   DEVICE: youhua_pt1500_h01_2p5g
+  # download.pl 优先尝试的镜像（分号分隔）：sources.openwrt.org 对 GitHub runner
+  # 间歇性 403，且部分回退源已失效（zlib-ng/zlib 仓库已删除、git.openwrt.org 不可达）。
+  # 这两个镜像已实测托管全部所需源码包且哈希与主树一致。
+  DOWNLOAD_MIRROR: https://downloads.openwrt.org/sources;https://sources.immortalwrt.org
 
 jobs:
   build:
@@ -127,19 +131,24 @@ jobs:
         run: |
           set -uo pipefail
           cd openwrt
+          LOG=/tmp/ipk-build.log
+          : > "$LOG"
           ok=0
           for i in 1 2 3 4 5 6 7 8; do
             echo "=== 源码包下载尝试 $i/8 ==="
-            if make download -j"$(nproc)" V=s; then ok=1; break; fi
+            if make download -j"$(nproc)" V=s 2>&1 | tee -a "$LOG"; then ok=1; break; fi
             echo "尝试 $i 失败，60 秒后重试（上游镜像可能限流）"
             sleep 60
           done
           if [ "$ok" -ne 1 ]; then
-            echo "::error::依赖源码包下载连续 8 次失败（上游镜像 403/404，部分回退源已失效）"
+            echo "=== 下载失败，错误摘要（写入 annotation）==="
+            grep -nE '(curl: \([0-9]+\)|wget.*error|ERROR:|Hash mismatch|Download failed|No such file|404|403)' "$LOG" \
+              | sort -u | head -10 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -80 "$LOG" | while IFS= read -r line; do echo "::error::LOG $line"; done
             exit 1
           fi
           echo "=== 源码包全部就绪 ==="
-          ls openwrt/dl | head -20
+          ls dl | wc -l
 
       - name: 编译 toolchain
         run: |
