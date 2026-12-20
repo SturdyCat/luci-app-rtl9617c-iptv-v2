@@ -27,12 +27,19 @@ jobs:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -x
-          if ! gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id' > /tmp/relid.txt 2>/tmp/relid.err; then
+          # 注意：删除过 tag 的 release 会被 GitHub 转为 draft，按 tag 查询 404，
+          # 必须从全量列表（含 draft）按 tag_name 匹配。
+          if ! gh api "repos/${{ github.repository }}/releases?per_page=100" \
+               --jq ".[] | select(.tag_name == \"$TAG\") | .id" > /tmp/relid.txt 2>/tmp/relid.err; then
             echo "::error::查询 release 失败: $(head -c 400 /tmp/relid.err)"
             exit 1
           fi
-          RELEASE_ID=$(cat /tmp/relid.txt)
-          echo "release id: $RELEASE_ID"
+          RELEASE_ID=$(head -n1 /tmp/relid.txt)
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::未找到 tag $TAG 的 release（含 draft）"
+            exit 1
+          fi
+          echo "release id: $RELEASE_ID (draft: $(gh api "repos/${{ github.repository }}/releases/$RELEASE_ID" --jq '.draft'))"
           if ! gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets?per_page=100" --jq '.[] | "\(.id) \(.name)"' > /tmp/assets.txt 2>/tmp/assets.err; then
             echo "::error::列出资产失败: $(head -c 400 /tmp/assets.err)"
             exit 1
@@ -53,4 +60,9 @@ jobs:
           done < /tmp/assets.txt
           echo "=== 清理后剩余资产 ==="
           gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" --jq '.[] | .name'
+          # 把 draft release 转正发布（tag 反复删除重建会使其变为 draft）
+          if gh api "repos/${{ github.repository }}/releases/$RELEASE_ID" --jq '.draft' | grep -q true; then
+            gh api -X PATCH "repos/${{ github.repository }}/releases/$RELEASE_ID" -F draft=false \
+              && echo "::notice::draft release 已转正发布"
+          fi
           exit $DELFAIL
