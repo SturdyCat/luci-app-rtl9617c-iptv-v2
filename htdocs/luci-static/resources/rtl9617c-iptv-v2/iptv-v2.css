@@ -784,6 +784,40 @@ html[data-argon-mode] .rtliptv label > input[type="radio"] {
 	object-fit: contain;
 	flex: none;
 }
+.rtliptv .ri-epg-cell {
+	max-width: 220px;
+	overflow-wrap: anywhere;
+	line-height: 1.4;
+}
+.rtliptv .ri-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 14px;
+}
+.rtliptv .ri-tab {
+	appearance: none;
+	-webkit-appearance: none;
+	padding: 5px 14px;
+	border-radius: 999px;
+	border: 1px solid var(--ri-border);
+	background: transparent;
+	color: var(--ri-muted);
+	font-size: 13px;
+	line-height: 1.4;
+	cursor: pointer;
+	transition: color .15s, background .15s, border-color .15s;
+}
+.rtliptv .ri-tab:hover {
+	border-color: var(--ri-accent-line);
+	color: var(--ri-accent);
+}
+.rtliptv .ri-tab.is-active {
+	background: var(--ri-accent-soft);
+	border-color: var(--ri-accent-line);
+	color: var(--ri-accent);
+	font-weight: 600;
+}
 .rtliptv .ri-mono { font-family: var(--ri-mono); font-variant-numeric: tabular-nums; }
 .rtliptv .ri-empty {
 	padding: 20px 14px;
