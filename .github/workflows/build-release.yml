@@ -254,6 +254,8 @@ jobs:
           # 包名级目标（如 package/rtl9617c-iptv-msd/compile）不存在。
           if make -j"$(nproc)" V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG"; then
             echo "=== 编译成功 ==="
+            echo "ipk 总数: $(find bin -type f -name '*.ipk' 2>/dev/null | wc -l)"
+            find bin -type f -name '*.ipk' 2>/dev/null | head -14 | while IFS= read -r f; do echo "::warning::IPK $f"; done
             exit 0
           fi
           echo "=== 并行编译失败，单线程重跑获取线性日志 ==="
@@ -321,12 +323,17 @@ jobs:
       - name: 收集 .ipk 产物
         id: collect
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p artifacts
-          find openwrt/bin -type f -name '*.ipk' -print -exec cp -v {} artifacts/ \;
+          find openwrt/bin -type f -name '*.ipk' -print -exec cp -v {} artifacts/ \; 2>&1 || true
           count=$(find artifacts -type f -name '*.ipk' | wc -l)
           echo "收集到 $count 个 .ipk"
-          test "$count" -ge 4 || { echo "期望至少 4 个 .ipk，实际 $count" >&2; exit 1; }
+          if [ "$count" -lt 4 ]; then
+            echo "::error::仅收集到 $count 个 .ipk（期望 ≥4），诊断 bin 目录："
+            find openwrt/bin -maxdepth 4 2>/dev/null | head -30 | while IFS= read -r d; do echo "::error::BIN $d"; done || echo "::error::BIN openwrt/bin 不存在"
+            find openwrt -type f -name '*.ipk' 2>/dev/null | head -10 | while IFS= read -r f; do echo "::error::IPK $f"; done
+            exit 1
+          fi
           cd artifacts
           sha256sum *.ipk > SHA256SUMS
           echo "count=$count" >> "$GITHUB_OUTPUT"
