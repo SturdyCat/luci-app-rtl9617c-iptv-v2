@@ -121,9 +121,10 @@ jobs:
 
       - name: 编译 toolchain
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cd openwrt
-          make -j"$(nproc)" toolchain/compile
+          LOG=/tmp/ipk-build.log
+          make -j"$(nproc)" toolchain/compile 2>&1 | tee "$LOG"
           echo "toolchain 就绪"
 
       - name: 编译目标包
@@ -144,11 +145,20 @@ jobs:
           fi
           if [ "$fail" -ne 0 ]; then
             echo "=== 编译失败，错误摘要（写入 annotation）==="
-            grep -nE '(Error [0-9]|error:|fatal error|No rule to make target|\*\*\*|not found|Cannot find|Package .* is missing|undefined reference)' "$LOG" \
-              | sort -u | head -25 | while IFS= read -r line; do echo "::error::$line"; done
-            tail -20 "$LOG" | while IFS= read -r line; do echo "::error::LOG $line"; done
+            grep -nE '(Error [0-9]|error:|fatal error|No rule to make target|\*\*\*|not found|Cannot find|Package .* is missing|undefined reference|collect2:|Checking.*failed)' "$LOG" \
+              | sort -u | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -120 "$LOG" | while IFS= read -r line; do echo "::error::LOG $line"; done
             exit 1
           fi
+
+      - name: 上传构建日志（供诊断）
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-logs
+          path: /tmp/ipk-build.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: 收集 .ipk 产物
         id: collect
