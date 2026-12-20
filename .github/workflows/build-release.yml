@@ -381,6 +381,8 @@ jobs:
           ls -lh "$BUNDLE"
 
       - name: 清理 Release 上的历史散装资产
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           TAG="${{ steps.rel.outputs.tag }}"
