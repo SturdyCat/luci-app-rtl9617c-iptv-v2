@@ -70,6 +70,7 @@ jobs:
             openwrt/staging_dir
             openwrt/build_dir/toolchain-*
             openwrt/.ccache
+            openwrt/dl
           key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
           restore-keys: |
             owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-
@@ -122,6 +123,24 @@ jobs:
           echo "=== 目标与包配置确认 ==="
           grep -E '^CONFIG_TARGET_rtl9617c|^CONFIG_PACKAGE_(luci-app-rtl9617c-iptv-v2|luci-i18n-rtl9617c-iptv-v2-zh-cn|rtl9617c-iptv-(msd|m2u-joiner))=' .config
 
+      - name: 预下载全部依赖源码包（带重试）
+        run: |
+          set -uo pipefail
+          cd openwrt
+          ok=0
+          for i in 1 2 3 4 5 6 7 8; do
+            echo "=== 源码包下载尝试 $i/8 ==="
+            if make download -j"$(nproc)" V=s; then ok=1; break; fi
+            echo "尝试 $i 失败，60 秒后重试（上游镜像可能限流）"
+            sleep 60
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::依赖源码包下载连续 8 次失败（上游镜像 403/404，部分回退源已失效）"
+            exit 1
+          fi
+          echo "=== 源码包全部就绪 ==="
+          ls openwrt/dl | head -20
+
       - name: 编译 toolchain
         run: |
           set -uo pipefail
@@ -172,6 +191,7 @@ jobs:
             openwrt/staging_dir
             openwrt/build_dir/toolchain-*
             openwrt/.ccache
+            openwrt/dl
           key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
 
       - name: 收集 .ipk 产物
