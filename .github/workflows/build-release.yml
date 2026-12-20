@@ -380,6 +380,31 @@ jobs:
           tar -tzf "$BUNDLE"
           ls -lh "$BUNDLE"
 
+      - name: 清理 Release 上的历史散装资产
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.rel.outputs.tag }}"
+          RELEASE_ID=$(curl -sL -H "Authorization: Bearer ${{ github.token }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin).get('id') or '')")
+          [ -n "$RELEASE_ID" ] || { echo "无既有 release，跳过清理"; exit 0; }
+          curl -sL -H "Authorization: Bearer ${{ github.token }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/$RELEASE_ID/assets?per_page=100" \
+            | python3 -c "
+          import sys, json
+          keep = {'rtl9617c-iptv-v2-$TAG.tar.gz', 'rtl9617c-iptv-v2-$TAG.tar.gz.sha256'}
+          for a in json.load(sys.stdin):
+              if a['name'] not in keep:
+                  print(a['id'], a['name'])
+          " > /tmp/old_assets.txt
+          while IFS=' ' read -r aid name; do
+            [ -n "$aid" ] || continue
+            curl -sL -X DELETE -H "Authorization: Bearer ${{ github.token }}" \
+              "https://api.github.com/repos/${{ github.repository }}/releases/assets/$aid" \
+              -o /dev/null && echo "已删除旧资产: $name"
+          done < /tmp/old_assets.txt
+          echo "清理完成"
+
       - name: 创建 GitHub Release 并上传 bundle
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
