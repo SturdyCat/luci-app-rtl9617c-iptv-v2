@@ -64,13 +64,16 @@ jobs:
 
       - name: 恢复 toolchain 缓存
         id: cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3
         with:
           path: |
             openwrt/staging_dir
             openwrt/build_dir/toolchain-*
             openwrt/.ccache
-          key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1
+          key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
+          restore-keys: |
+            owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-
+            owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-
 
       - name: 更新并安装依赖 feeds
         run: |
@@ -134,15 +137,16 @@ jobs:
           LOG=/tmp/ipk-build.log
           : > "$LOG"
           fail=0
+          run_make() {
+            make -j"$(nproc)" V=s "$@" 2>&1 | tee -a "$LOG" || fail=1
+          }
           # 先编译 host 工具：i18n 包 install 阶段依赖 luci-base/host 产出的 po2lmo
-          make -j"$(nproc)" package/luci-base/host/compile 2>&1 | tee -a "$LOG" || fail=1
-          if [ "$fail" -eq 0 ]; then
-            make -j"$(nproc)" \
-              package/rtl9617c-iptv-m2u-joiner/compile \
-              package/rtl9617c-iptv-msd/compile \
-              package/luci-app-rtl9617c-iptv-v2/compile \
-              package/luci-i18n-rtl9617c-iptv-v2-zh-cn/compile 2>&1 | tee -a "$LOG" || fail=1
-          fi
+          run_make package/luci-base/host/compile
+          # 4 个包共用同一 PKG_BUILD_DIR，必须串行编译避免竞态
+          run_make package/rtl9617c-iptv-m2u-joiner/compile
+          run_make package/rtl9617c-iptv-msd/compile
+          run_make package/luci-app-rtl9617c-iptv-v2/compile
+          run_make package/luci-i18n-rtl9617c-iptv-v2-zh-cn/compile
           if [ "$fail" -ne 0 ]; then
             echo "=== 编译失败，错误摘要（写入 annotation）==="
             grep -nE '(Error [0-9]|error:|fatal error|No rule to make target|\*\*\*|not found|Cannot find|Package .* is missing|undefined reference|collect2:|Checking.*failed)' "$LOG" \
@@ -159,6 +163,16 @@ jobs:
           path: /tmp/ipk-build.log
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: 保存 toolchain 缓存（失败也保存）
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.2.3
+        with:
+          path: |
+            openwrt/staging_dir
+            openwrt/build_dir/toolchain-*
+            openwrt/.ccache
+          key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
 
       - name: 收集 .ipk 产物
         id: collect
