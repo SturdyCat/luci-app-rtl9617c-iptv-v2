@@ -135,17 +135,29 @@ jobs:
           echo "=== libffi 反向依赖链（从启用的包回溯）==="
           python3 - <<'PYEOF'
           import re
+          def parse_deps(line):
+              out = []
+              for t in line.split():
+                  t = t.split('/')[0]      # 剥离 /host 等变体后缀
+                  if ':' in t:
+                      t = t.split(':')[-1] # 剥离条件前缀 +COND:pkg
+                  t = t.lstrip('+')
+                  if t:
+                      out.append(t)
+              return out
           info = open('tmp/.packageinfo').read()
           blocks = re.split(r'\n(?=Package: )', info)
           pkgs = {}
           for b in blocks:
               m = re.search(r'^Package: (\S+)\s*$', b, re.M)
-              d = re.search(r'^Depends: (.*)$', b, re.M)
-              if m:
-                  deps = []
+              if not m:
+                  continue
+              deps = []
+              for field in ('Depends', 'Build-Depends'):
+                  d = re.search(r'^%s: (.*)$' % field, b, re.M)
                   if d:
-                      deps = [x.lstrip('+') for x in d.group(1).split()]
-                  pkgs[m.group(1)] = deps
+                      deps += parse_deps(d.group(1))
+              pkgs[m.group(1)] = deps
           enabled = set()
           for line in open('.config'):
               m = re.match(r'^CONFIG_PACKAGE_(\S+)=[ym]', line)
@@ -155,21 +167,21 @@ jobs:
           for name, deps in pkgs.items():
               for dep in deps:
                   rev.setdefault(dep, set()).add(name)
-          chain, cur, seen = [], 'libffi', set()
-          while cur in rev:
-              nxt = sorted(p for p in rev[cur] if p in enabled)
-              if not nxt:
-                  chain.append(f"{cur} <- {sorted(rev[cur])[:8]} (均未启用)")
-                  break
-              chain.append(f"{cur} <- {nxt}")
-              if cur in seen or nxt[0] in seen:
-                  break
-              seen.add(cur)
-              cur = nxt[0]
-          out = ' | '.join(chain) if chain else '启用的包中无 libffi 依赖者'
-          print('DEPCHAIN:', out)
-          for part in re.findall(r'.{1,900}', out):
-              print(f'::warning::DEPCHAIN {part}')
+          paths = []
+          def walk(cur, seen):
+              for p in sorted(rev.get(cur, ())):
+                  if p in seen or len(paths) >= 4:
+                      return
+                  if p in enabled:
+                      paths.append([p, cur])
+                  walk(p, seen | {p})
+          walk('libffi', {'libffi'})
+          if paths:
+              out = ' ;; '.join(' <- '.join(p) for p in paths)
+          else:
+              out = 'packageinfo（含 Build-Depends）中无 libffi 依赖者'
+          for part in re.findall(r'.{1,900}', out, re.S):
+              print(f'::warning::DEPCHAIN {part}'.replace('\n', ' '))
           PYEOF
 
       - name: 预下载全部依赖源码包（带重试）
@@ -209,37 +221,46 @@ jobs:
           cd openwrt
           LOG=/tmp/ipk-build.log
           : > "$LOG"
-          fail=0
           # 先编译 host 工具：i18n 包 install 阶段依赖 luci-base/host 产出的 po2lmo
-          make -j"$(nproc)" V=s package/luci-base/host/compile 2>&1 | tee -a "$LOG" || fail=1
+          make -j"$(nproc)" V=s package/luci-base/host/compile 2>&1 | tee -a "$LOG" || true
           # 4 个包定义在同一目录（package/luci-app-rtl9617c-iptv-v2），
           # 目录级 compile 目标会构建其中全部选中的包；
           # 包名级目标（如 package/rtl9617c-iptv-msd/compile）不存在。
-          make -j"$(nproc)" V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG" || fail=1
-          if [ "$fail" -ne 0 ]; then
-            echo "=== 编译失败，错误摘要（写入 annotation）==="
-            grep -nE '(Error [0-9]+|error:|fatal error|No rule to make target|\*\*\*|Cannot find|undefined reference|collect2:|Hash mismatch|Download failed|Checking.*failed)' "$LOG" \
-              | grep -v 'Looking for' | sort -u | head -4 | while IFS= read -r line; do echo "::error::$line"; done
-            # 最后一个 Error 行上方的 25 行上下文（真实错误就在其上方），分块进 annotation
-            last_err=$(grep -nE '\*\*\*.*(Error [0-9]+|Error:)' "$LOG" | tail -1 | cut -d: -f1)
-            if [ -n "$last_err" ]; then
-              start=$(( last_err > 25 ? last_err - 25 : 1 ))
-              sed -n "${start},${last_err}p" "$LOG" | split -b 850 - /tmp/ctx_
-              for f in /tmp/ctx_*; do
-                msg=$(sed ':a;N;$!ba;s/\n/%0A/g' "$f" | cut -c1-950)
-                echo "::error::CTX $msg"
-              done
-              rm -f /tmp/ctx_*
-            fi
-            exit 1
+          if make -j"$(nproc)" V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG"; then
+            echo "=== 编译成功 ==="
+            exit 0
           fi
+          echo "=== 并行编译失败，单线程重跑获取线性日志 ==="
+          make -j1 V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG" || true
+          echo "=== 编译失败，诊断输出（annotation）==="
+          # 1) make 错误行
+          grep -nE '(Error [0-9]+|error:|fatal error|No rule to make target|Cannot find|undefined reference)' "$LOG" \
+            | grep -v 'Looking for' | sort -u | tail -2 | while IFS= read -r line; do echo "::error::ERR $line"; done
+          # 2) libffi 在最终依赖图（tmp/.packagedeps）里的调度边：行首=被编译的包，右侧=其先决条件
+          grep -n 'libffi' tmp/.packagedeps 2>/dev/null | cut -d: -f1 | sort -un | head -2 | while IFS= read -r ln; do
+            line=$(sed -n "${ln}p" tmp/.packagedeps)
+            echo "::error::DEPS line=$ln START $(echo "$line" | cut -c1-250)"
+            echo "::error::DEPS line=$ln AROUND $(echo "$line" | grep -o '.\{0,150\}libffi.\{0,150\}' | head -1)"
+          done
+          [ -f tmp/.packagedeps ] || echo "::error::DEPS tmp/.packagedeps 不存在"
+          # 3) OpenWrt 失败包的详细编译日志（logs/ 目录，失败时生成）
+          if compgen -G "logs/package/*/compile-*.txt" >/dev/null; then
+            ls logs/package/*/compile-*.txt | head -3 | while IFS= read -r f; do
+              echo "::error::PKGLOG $f :: $(tail -c 700 "$f" | tr '\n' ' ' | tr -s ' ' | cut -c1-750)"
+            done
+          else
+            echo "::error::PKGLOG 无 logs/package 编译日志"
+          fi
+          exit 1
 
       - name: 上传构建日志（供诊断）
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-logs
-          path: /tmp/ipk-build.log
+          path: |
+            /tmp/ipk-build.log
+            openwrt/logs/
           if-no-files-found: ignore
           retention-days: 14
 
