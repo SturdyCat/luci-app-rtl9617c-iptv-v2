@@ -10,6 +10,9 @@ on:
         description: 'Release tag，例如 v2.2.0-r5'
         required: true
         default: 'v2.2.0-r5'
+  push:
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
@@ -21,7 +24,7 @@ jobs:
       - name: 清理散装资产
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.tag }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -x
           RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id')
