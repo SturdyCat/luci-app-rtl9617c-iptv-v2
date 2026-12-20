@@ -104,6 +104,32 @@ jobs:
           echo "源码已放置到 $PKGDIR"
           head -n 6 "$PKGDIR/Makefile"
 
+      - name: patch 主树（ucode 调度边与 libffi InstallDev 路径）
+        run: |
+          set -euo pipefail
+          cd openwrt
+          python3 - <<'PYEOF'
+          # 1) ucode 的 ucode-mod-ffi 模块声明了 DEPENDS:=+libffi，metadata 生成
+          #    packagedeps 时不检查模块是否启用，导致 ucode 被启用时 libffi
+          #    被无条件调度编译。模块未启用，去掉依赖边即可（治本）。
+          p = 'package/utils/ucode/Makefile'
+          s = open(p).read()
+          assert '+libffi' in s, 'ucode Makefile 模式不符，主树可能已更新'
+          s = s.replace('ffi, FFI_SUPPORT, +libffi,', 'ffi, FFI_SUPPORT, ,')
+          open(p, 'w').write(s)
+          print('patched: package/utils/ucode/Makefile (断开 ucode-mod-ffi 的 libffi 依赖边)')
+          # 2) 兜底：本主树的包构建子目录命名为 rtl9617c，而 libffi 的
+          #    InstallDev 用 $(GNU_TARGET_NAME)*/fficonfig.h 匹配（展开为
+          #    aarch64-openwrt-linux*），不命中导致 install 失败。放宽为 */。
+          p = 'package/libs/libffi/Makefile'
+          s = open(p).read()
+          assert '$(GNU_TARGET_NAME)*/fficonfig.h' in s, 'libffi Makefile 模式不符，主树可能已更新'
+          s = s.replace('$(PKG_BUILD_DIR)/$(GNU_TARGET_NAME)*/fficonfig.h',
+                        '$(PKG_BUILD_DIR)/*/fficonfig.h')
+          open(p, 'w').write(s)
+          print('patched: package/libs/libffi/Makefile (InstallDev glob 放宽)')
+          PYEOF
+
       - name: 生成 .config
         run: |
           set -euo pipefail
