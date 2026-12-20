@@ -1,0 +1,40 @@
+name: Cleanup Release Assets (手动清理)
+
+# 一次性清理工具：删除指定 Release 上除 bundle 外的历史散装资产。
+# 在 Actions 页面手动触发，输入 tag 即可，秒级完成。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag，例如 v2.2.0-r5'
+        required: true
+        default: 'v2.2.0-r5'
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 清理散装资产
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -x
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id')
+          echo "release id: $RELEASE_ID"
+          gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets?per_page=100" \
+            --jq '.[] | "\(.id) \(.name)"' | tee /tmp/assets.txt
+          while IFS=' ' read -r aid name; do
+            [ -n "$aid" ] || continue
+            case "$name" in
+              rtl9617c-iptv-v2-*) echo "保留: $name"; continue ;;
+            esac
+            echo "删除: $name (id=$aid)"
+            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$aid" && echo "已删除"
+          done < /tmp/assets.txt
+          echo "=== 清理后剩余资产 ==="
+          gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" --jq '.[] | .name'
