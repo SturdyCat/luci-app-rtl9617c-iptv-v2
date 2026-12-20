@@ -122,10 +122,15 @@ jobs:
           # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD is not set
           # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_MSD_LITE is not set
           # CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2_WITH_UDPXY is not set
+          # ucode FFI 模块会拉入 libffi（其 install 曾在 CI 失败），本应用不需要
+          # CONFIG_PACKAGE_ucode-mod-ffi is not set
+          # CONFIG_PACKAGE_libffi is not set
           EOF
           make defconfig
           echo "=== 目标与包配置确认 ==="
           grep -E '^CONFIG_TARGET_rtl9617c|^CONFIG_PACKAGE_(luci-app-rtl9617c-iptv-v2|luci-i18n-rtl9617c-iptv-v2-zh-cn|rtl9617c-iptv-(msd|m2u-joiner))=' .config
+          echo "=== ffi 相关符号状态（确认未被重新启用）==="
+          grep -E 'FFI|libffi' .config || echo "无 ffi 相关符号"
 
       - name: 预下载全部依赖源码包（带重试）
         run: |
@@ -165,27 +170,27 @@ jobs:
           LOG=/tmp/ipk-build.log
           : > "$LOG"
           fail=0
-          run_make() {
-            make -j"$(nproc)" V=s "$@" 2>&1 | tee -a "$LOG" || fail=1
-          }
           # 先编译 host 工具：i18n 包 install 阶段依赖 luci-base/host 产出的 po2lmo
-          run_make package/luci-base/host/compile
-          # 4 个包共用同一 PKG_BUILD_DIR，必须串行编译避免竞态
-          run_make package/rtl9617c-iptv-m2u-joiner/compile
-          run_make package/rtl9617c-iptv-msd/compile
-          run_make package/luci-app-rtl9617c-iptv-v2/compile
-          run_make package/luci-i18n-rtl9617c-iptv-v2-zh-cn/compile
+          make -j"$(nproc)" V=s package/luci-base/host/compile 2>&1 | tee -a "$LOG" || fail=1
+          # 4 个包定义在同一目录（package/luci-app-rtl9617c-iptv-v2），
+          # 目录级 compile 目标会构建其中全部选中的包；
+          # 包名级目标（如 package/rtl9617c-iptv-msd/compile）不存在。
+          make -j"$(nproc)" V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG" || fail=1
           if [ "$fail" -ne 0 ]; then
             echo "=== 编译失败，错误摘要（写入 annotation）==="
-            # 收紧匹配：排除 cmake/autoconf 正常探测噪音（-- Looking for ... not found）
             grep -nE '(Error [0-9]+|error:|fatal error|No rule to make target|\*\*\*|Cannot find|undefined reference|collect2:|Hash mismatch|Download failed|Checking.*failed)' "$LOG" \
-              | grep -v 'Looking for' | sort -u | head -9 | while IFS= read -r line; do echo "::error::$line"; done
-            # 日志尾部按块编码（GitHub annotation 每 step 上限 10 条、单条约 1KB）
-            tail -c 8000 "$LOG" | split -b 850 - /tmp/chunk_
-            for f in /tmp/chunk_*; do
-              msg=$(sed ':a;N;$!ba;s/\n/%0A/g' "$f" | cut -c1-950)
-              echo "::error::LOG $msg"
-            done
+              | grep -v 'Looking for' | sort -u | head -4 | while IFS= read -r line; do echo "::error::$line"; done
+            # 最后一个 Error 行上方的 25 行上下文（真实错误就在其上方），分块进 annotation
+            last_err=$(grep -nE '\*\*\*.*(Error [0-9]+|Error:)' "$LOG" | tail -1 | cut -d: -f1)
+            if [ -n "$last_err" ]; then
+              start=$(( last_err > 25 ? last_err - 25 : 1 ))
+              sed -n "${start},${last_err}p" "$LOG" | split -b 850 - /tmp/ctx_
+              for f in /tmp/ctx_*; do
+                msg=$(sed ':a;N;$!ba;s/\n/%0A/g' "$f" | cut -c1-950)
+                echo "::error::CTX $msg"
+              done
+              rm -f /tmp/ctx_*
+            fi
             exit 1
           fi
 
