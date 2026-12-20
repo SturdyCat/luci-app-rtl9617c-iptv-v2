@@ -770,24 +770,25 @@ return view.extend({
 			return [ E('div', { 'class': 'ri-channel-name' }, [ E('strong', {}, ch.name) ]) ];
 		}
 
-		/* EPG / Logo 列：台标图片直接显示，附 tvg-id 与 tvg-name */
+		/* EPG 列：tvg-id / tvg-name；Logo 列：台标图片 */
 		function renderEpgCell(ch) {
-			var nodes = [];
-			var logo = iptv.validHttpLogo(ch.logo);
-			if (logo) {
-				nodes.push(E('img', {
-					'class': 'ri-channel-logo', 'src': logo, 'alt': '',
-					'loading': 'lazy', 'referrerpolicy': 'no-referrer',
-					'error': function(ev) { ev.target.remove(); }
-				}));
-			}
-			if (ch.tvg_id)
-				nodes.push(E('div', { 'class': 'ri-mono' }, ch.tvg_id));
-			if (ch.tvg_name)
-				nodes.push(E('div', { 'class': 'ri-help' }, ch.tvg_name));
-			if (!nodes.length)
+			if (!ch.tvg_id && !ch.tvg_name)
 				return E('span', { 'class': 'ri-help' }, '-');
-			return E('div', { 'class': 'ri-epg-cell' }, nodes);
+			return E('div', { 'class': 'ri-epg-cell' }, [
+				ch.tvg_id ? E('div', { 'class': 'ri-mono' }, ch.tvg_id) : null,
+				ch.tvg_name ? E('div', { 'class': 'ri-help' }, ch.tvg_name) : null
+			]);
+		}
+
+		function renderLogoCell(ch) {
+			var logo = iptv.validHttpLogo(ch.logo);
+			if (!logo)
+				return E('span', { 'class': 'ri-help' }, '-');
+			return E('img', {
+				'class': 'ri-channel-logo', 'src': logo, 'alt': '',
+				'loading': 'lazy', 'referrerpolicy': 'no-referrer',
+				'error': function(ev) { ev.target.remove(); }
+			});
 		}
 
 		function renderImportPreview() {
@@ -815,15 +816,17 @@ return view.extend({
 			if (pv.truncated)
 				pills.push(E('span', { 'class': 'ri-pill is-warn' }, _('Capped at 500 channels')));
 
+			var sample = Array.isArray(pv.preview) ? pv.preview : [];
 			var rows = sample.length ? sample.map(function(ch) {
 				return E('tr', {}, [
 					E('td', {}, renderChannelName(ch)),
 					E('td', {}, renderEpgCell(ch)),
+					E('td', {}, renderLogoCell(ch)),
 					E('td', {}, ch.category || 'IPTV'),
 					E('td', { 'class': 'ri-mono' }, (ch.proto || 'rtp') + '://' + ch.group_ip + ':' + ch.group_port),
 					E('td', { 'class': 'ri-mono' }, ch.fcc || '-')
 				]);
-			}) : [ E('tr', {}, [ E('td', { 'colspan': '5', 'class': 'ri-empty' }, _('No valid IPv4 multicast channels (224.0.0.0/4) found in the playlist.')) ]) ];
+			}) : [ E('tr', {}, [ E('td', { 'colspan': '6', 'class': 'ri-empty' }, _('No valid IPv4 multicast channels (224.0.0.0/4) found in the playlist.')) ]) ];
 
 			var nodes = [
 				E('div', { 'class': 'ri-stat-row' }, pills),
@@ -832,7 +835,8 @@ return view.extend({
 						E('thead', {}, [
 							E('tr', {}, [
 								E('th', {}, _('Name')),
-								E('th', {}, _('EPG / Logo')),
+								E('th', {}, _('EPG')),
+								E('th', {}, _('Logo')),
 								E('th', {}, _('Category')),
 								E('th', {}, _('Source Multicast')),
 								E('th', {}, _('Channel FCC'))
@@ -972,6 +976,7 @@ return view.extend({
 				return E('tr', {}, [
 					E('td', {}, nameCell),
 					E('td', {}, renderEpgCell(ch)),
+					E('td', {}, renderLogoCell(ch)),
 					E('td', { 'class': 'ri-mono' }, httpUrl),
 					E('td', {}, E('div', { 'class': 'ri-actions' }, [
 						E('button', {
@@ -990,7 +995,7 @@ return view.extend({
 						}, _('Delete'))
 					]))
 				]);
-			}) : [ E('tr', {}, [ E('td', { 'colspan': '4', 'class': 'ri-empty' }, channels.length
+			}) : [ E('tr', {}, [ E('td', { 'colspan': '5', 'class': 'ri-empty' }, channels.length
 				? _('No channels match the current category or search filter.')
 				: _('No saved channels yet. Use Batch Import or Add Channel above to manage your playlist.')) ]) ];
 
@@ -999,10 +1004,11 @@ return view.extend({
 					E('table', { 'class': 'ri-table' }, [
 						E('thead', {}, [
 							E('tr', {}, [
-								E('th', {}, _('Name')),
-								E('th', {}, _('EPG / Logo')),
-								E('th', {}, _('HTTP Unicast URL')),
-								E('th', {}, _('Actions'))
+							E('th', {}, _('Name')),
+							E('th', {}, _('EPG')),
+							E('th', {}, _('Logo')),
+							E('th', {}, _('HTTP Unicast URL')),
+							E('th', {}, _('Actions'))
 							])
 						]),
 						E('tbody', {}, rows)
@@ -1282,7 +1288,7 @@ return view.extend({
 					E('input', {
 						'type': 'text',
 						'value': newCh.tvg_id,
-						'placeholder': 'tvg-id="28"',
+						'placeholder': '28',
 						'input': function(ev) { newCh.tvg_id = ev.target.value; }
 					})
 				]),
@@ -1291,7 +1297,7 @@ return view.extend({
 					E('input', {
 						'type': 'text',
 						'value': newCh.tvg_name,
-						'placeholder': 'tvg-name="浙江卫视4K"',
+						'placeholder': '浙江卫视4K',
 						'input': function(ev) { newCh.tvg_name = ev.target.value; }
 					})
 				]),
@@ -1381,18 +1387,18 @@ return view.extend({
 					var tabNodes = [
 						E('button', {
 							'type': 'button',
-							'class': 'ri-tab' + (chFilter.category === '' ? ' is-active' : ''),
+							'class': 'ri-import-tab' + (chFilter.category === '' ? ' is-active' : ''),
 							'click': function() { chFilter.category = ''; renderChannels(); }
 						}, _('All Categories') + ' (' + channels.length + ')')
 					];
 					catOrder.forEach(function(cn) {
 						tabNodes.push(E('button', {
 							'type': 'button',
-							'class': 'ri-tab' + (chFilter.category === cn ? ' is-active' : ''),
+							'class': 'ri-import-tab' + (chFilter.category === cn ? ' is-active' : ''),
 							'click': function() { chFilter.category = cn; renderChannels(); }
 						}, cn + ' (' + catCounts[cn] + ')'));
 					});
-					bodyNodes.push(E('div', { 'class': 'ri-tabs' }, tabNodes));
+					bodyNodes.push(E('div', { 'class': 'ri-import-tabs' }, tabNodes));
 				}
 			}
 
