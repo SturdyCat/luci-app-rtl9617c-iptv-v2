@@ -1,6 +1,7 @@
-name: Build & Release (.ipk)
+name: Build & Release (OpenWrt packages)
 
-# 交叉编译 luci-app-rtl9617c-iptv-v2 及其配套包，产出可 opkg 安装的 .ipk，
+# 交叉编译 luci-app-rtl9617c-iptv-v2 及其配套包，产出可安装的 .apk 包
+# （主树基于新版 ImmortalWrt，包管理器已从 opkg/ipk 迁移到 apk-tools），
 # 并在 tag / 手动触发时发布 GitHub Release 提供下载。
 # 目标平台：Realtek RTL9617C (Taurus) / aarch64_cortex-a53 / ImmortalWrt (Linux 6.18)。
 
@@ -254,8 +255,8 @@ jobs:
           # 包名级目标（如 package/rtl9617c-iptv-msd/compile）不存在。
           if make -j"$(nproc)" V=s package/luci-app-rtl9617c-iptv-v2/compile 2>&1 | tee -a "$LOG"; then
             echo "=== 编译成功 ==="
-            echo "ipk 总数: $(find bin -type f -name '*.ipk' 2>/dev/null | wc -l)"
-            find bin -type f -name '*.ipk' 2>/dev/null | head -14 | while IFS= read -r f; do echo "::warning::IPK $f"; done
+            echo "包产物总数: $(find bin -type f \( -name '*.apk' -o -name '*.ipk' \) 2>/dev/null | wc -l)"
+            find bin -type f \( -name '*.apk' -o -name '*.ipk' \) 2>/dev/null | head -14 | while IFS= read -r f; do echo "::warning::PKG $f"; done
             exit 0
           fi
           echo "=== 并行编译失败，单线程重跑获取线性日志 ==="
@@ -320,22 +321,22 @@ jobs:
             openwrt/dl
           key: owrt-${{ env.OWRT_COMMIT }}-${{ env.TARGET }}-${{ env.SUBTARGET }}-v1-${{ github.run_id }}
 
-      - name: 收集 .ipk 产物
+      - name: 收集 .apk/.ipk 产物
         id: collect
         run: |
           set -uo pipefail
           mkdir -p artifacts
-          find openwrt/bin -type f -name '*.ipk' -print -exec cp -v {} artifacts/ \; 2>&1 || true
-          count=$(find artifacts -type f -name '*.ipk' | wc -l)
-          echo "收集到 $count 个 .ipk"
+          find openwrt/bin -type f \( -name '*.apk' -o -name '*.ipk' \) -print -exec cp -v {} artifacts/ \; 2>&1 || true
+          count=$(find artifacts -type f \( -name '*.apk' -o -name '*.ipk' \) | wc -l)
+          echo "收集到 $count 个包产物"
           if [ "$count" -lt 4 ]; then
-            echo "::error::仅收集到 $count 个 .ipk（期望 ≥4），诊断 bin 目录："
+            echo "::error::仅收集到 $count 个包产物（期望 ≥4），诊断 bin 目录："
             find openwrt/bin -maxdepth 4 2>/dev/null | head -30 | while IFS= read -r d; do echo "::error::BIN $d"; done || echo "::error::BIN openwrt/bin 不存在"
-            find openwrt -type f -name '*.ipk' 2>/dev/null | head -10 | while IFS= read -r f; do echo "::error::IPK $f"; done
+            find openwrt -type f \( -name '*.apk' -o -name '*.ipk' \) 2>/dev/null | head -10 | while IFS= read -r f; do echo "::error::PKG $f"; done
             exit 1
           fi
           cd artifacts
-          sha256sum *.ipk > SHA256SUMS
+          sha256sum *.apk *.ipk > SHA256SUMS 2>/dev/null || sha256sum *.apk > SHA256SUMS
           echo "count=$count" >> "$GITHUB_OUTPUT"
           ls -lh
 
@@ -360,18 +361,22 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "发布 tag: $tag"
 
-      - name: 创建 GitHub Release 并上传 .ipk
+      - name: 创建 GitHub Release 并上传 .apk
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.rel.outputs.tag }}
           name: luci-app-rtl9617c-iptv-v2 ${{ steps.rel.outputs.tag }}
           files: |
+            artifacts/*.apk
             artifacts/*.ipk
             artifacts/SHA256SUMS
+          fail_on_unmatched_files: false
           generate_release_notes: true
           body: |
             RTL9617C (Taurus, aarch64_cortex-a53) 交叉编译产物，基于 ImmortalWrt rtl9617c 主树
             `@${{ env.OWRT_COMMIT }}`，target `${{ env.TARGET }}/${{ env.SUBTARGET }}`。
+
+            包管理格式：apk（主树已迁移 apk-tools，不再生成 opkg/ipk）。
 
             包含软件包：
             - `luci-app-rtl9617c-iptv-v2` — LuCI 控制界面 / ucode / rpcd
@@ -379,4 +384,4 @@ jobs:
             - `rtl9617c-iptv-msd` — C11 组播/FCC/RTSP 转 HTTP 单播 Hub
             - `rtl9617c-iptv-m2u-joiner` — PE 0-CPU M2U IGMP 成员守护
 
-            安装：`opkg install <包名>.ipk`；校验：`sha256sum -c SHA256SUMS`。
+            安装：`apk add --allow-untrusted ./<包名>.apk`；校验：`sha256sum -c SHA256SUMS`。
