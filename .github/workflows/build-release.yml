@@ -294,7 +294,7 @@ jobs:
           retention-days: 14
 
       - name: 回传诊断日志到仓库
-        if: failure()
+        if: always()
         run: |
           set -uo pipefail
           cd pkgsrc
@@ -305,6 +305,7 @@ jobs:
           [ -f /tmp/ipk-build.log ] && gzip -c /tmp/ipk-build.log > .diag/ipk-build.log.gz
           cp ../openwrt/.config .diag/config.txt 2>/dev/null || true
           grep -n 'libffi' ../openwrt/tmp/.packagedeps > .diag/packagedeps-libffi.txt 2>/dev/null || true
+          find ../openwrt/bin -maxdepth 4 2>/dev/null > .diag/bin-tree.txt || true
           echo "run: ${{ github.run_id }}  commit: ${{ github.sha }}" > .diag/meta.txt
           git add -A .diag
           git diff --cached --quiet || git commit -m "diag: 构建日志回传 (run ${{ github.run_id }})"
