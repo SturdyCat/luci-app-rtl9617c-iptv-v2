@@ -1124,22 +1124,25 @@ return view.extend({
 						E('span', { 'class': 'ri-subpanel-title' }, _('Batch Import Channel Sources')),
 						E('span', { 'class': 'ri-help' }, _('Up to 500 saved multicast channels · chunked upload safe for large files'))
 					]),
-					E('div', { 'class': 'ri-import-tabs' }, [
-						E('button', {
-							'type': 'button',
-							'class': 'ri-import-tab' + (importTab === 'file' ? ' is-active' : ''),
-							'click': function() { importTab = 'file'; renderChannels(); }
-						}, _('Upload File (.m3u / .txt)')),
-						E('button', {
-							'type': 'button',
-							'class': 'ri-import-tab' + (importTab === 'paste' ? ' is-active' : ''),
-							'click': function() { importTab = 'paste'; renderChannels(); }
-						}, _('Paste Playlist Text')),
-						E('button', {
-							'type': 'button',
-							'class': 'ri-import-tab' + (importTab === 'url' ? ' is-active' : ''),
-							'click': function() { importTab = 'url'; renderChannels(); }
-						}, _('Fetch from URL'))
+					E('ul', { 'class': 'tabs' }, [
+						E('li', { 'class': importTab === 'file' ? 'active' : null }, [
+							E('a', {
+								'href': '#',
+								'click': function(ev) { ev.preventDefault(); importTab = 'file'; renderChannels(); }
+							}, _('Upload File (.m3u / .txt)'))
+						]),
+						E('li', { 'class': importTab === 'paste' ? 'active' : null }, [
+							E('a', {
+								'href': '#',
+								'click': function(ev) { ev.preventDefault(); importTab = 'paste'; renderChannels(); }
+							}, _('Paste Playlist Text'))
+						]),
+						E('li', { 'class': importTab === 'url' ? 'active' : null }, [
+							E('a', {
+								'href': '#',
+								'click': function(ev) { ev.preventDefault(); importTab = 'url'; renderChannels(); }
+							}, _('Fetch from URL'))
+						])
 					]),
 					tabContent,
 					E('div', { 'class': 'ri-form-grid' }, [
@@ -1385,20 +1388,22 @@ return view.extend({
 				/* 横向分组 tabs：多于 1 个分组才显示，紧跟在搜索框下方 */
 				if (catOrder.length > 1) {
 					var tabNodes = [
-						E('button', {
-							'type': 'button',
-							'class': 'ri-import-tab' + (chFilter.category === '' ? ' is-active' : ''),
-							'click': function() { chFilter.category = ''; renderChannels(); }
-						}, _('All Categories') + ' (' + channels.length + ')')
+						E('li', { 'class': chFilter.category === '' ? 'active' : null }, [
+							E('a', {
+								'href': '#',
+								'click': function(ev) { ev.preventDefault(); chFilter.category = ''; renderChannels(); }
+							}, _('All Categories') + ' (' + channels.length + ')')
+						])
 					];
 					catOrder.forEach(function(cn) {
-						tabNodes.push(E('button', {
-							'type': 'button',
-							'class': 'ri-import-tab' + (chFilter.category === cn ? ' is-active' : ''),
-							'click': function() { chFilter.category = cn; renderChannels(); }
-						}, cn + ' (' + catCounts[cn] + ')'));
+						tabNodes.push(E('li', { 'class': chFilter.category === cn ? 'active' : null }, [
+							E('a', {
+								'href': '#',
+								'click': function(ev) { ev.preventDefault(); chFilter.category = cn; renderChannels(); }
+							}, cn + ' (' + catCounts[cn] + ')')
+						]));
 					});
-					bodyNodes.push(E('div', { 'class': 'ri-import-tabs' }, tabNodes));
+					bodyNodes.push(E('ul', { 'class': 'tabs' }, tabNodes));
 				}
 			}
 

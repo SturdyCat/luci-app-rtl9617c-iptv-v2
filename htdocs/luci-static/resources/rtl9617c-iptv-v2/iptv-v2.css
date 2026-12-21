@@ -580,36 +580,9 @@ html[data-argon-mode] .rtliptv label > input[type="radio"] {
 	resize: vertical;
 	box-sizing: border-box;
 }
-.rtliptv .ri-import-tabs {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin-bottom: 12px;
-}
-.rtliptv .ri-import-tab,
-.rtliptv button.ri-import-tab {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	height: auto;
-	min-height: 32px;
-	line-height: 1.3;
-	padding: 6px 12px;
-	border-radius: 8px;
-	border: 1px solid var(--ri-border-2);
-	background: var(--ri-surface);
-	color: var(--ri-text);
-	font-size: 12.5px;
-	font-weight: 600;
-	cursor: pointer;
-	appearance: none;
-	-webkit-appearance: none;
-}
-.rtliptv .ri-import-tab.is-active,
-.rtliptv button.ri-import-tab.is-active {
-	border-color: var(--ri-accent-line);
-	background: var(--ri-accent-soft);
-	color: var(--ri-accent);
+/* 复用主题自带的 .tabs 样式（与页面顶部视图 tabs 一致），仅补充底部间距 */
+.rtliptv .tabs {
+	margin: 0 0 12px;
 }
 .rtliptv .ri-file-row {
 	display: flex;
