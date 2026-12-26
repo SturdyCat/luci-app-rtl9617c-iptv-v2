@@ -787,7 +787,7 @@ return view.extend({
 			return E('img', {
 				'class': 'ri-channel-logo', 'src': logo, 'alt': '',
 				'loading': 'lazy', 'referrerpolicy': 'no-referrer',
-				'error': function(ev) { ev.target.remove(); }
+				'error': function(ev) { ev.target.replaceWith(E('span', { 'class': 'ri-help' }, '-')); }
 			});
 		}
 
@@ -971,6 +971,9 @@ return view.extend({
 				var effFcc = ch.fcc || form.default_fcc;
 				var httpUrl = iptv.buildProxyUrl(lanIp(), form.port, ch.proto, ch.group_ip, ch.group_port, form.backend, form.r2h_token, effFcc);
 				var nameCell = renderChannelName(ch);
+				/* 全部分类视图（含仅 1 个分组、tabs 隐藏时）在名称副行显示所属分组 */
+				if (!cat)
+					nameCell.push(E('div', { 'class': 'ri-help' }, ch.category || 'IPTV'));
 				if (ch.fcc)
 					nameCell.push(E('div', { 'class': 'ri-help ri-mono' }, 'FCC: ' + ch.fcc));
 				return E('tr', {}, [
@@ -1004,11 +1007,11 @@ return view.extend({
 					E('table', { 'class': 'ri-table' }, [
 						E('thead', {}, [
 							E('tr', {}, [
-							E('th', {}, _('Name')),
-							E('th', {}, _('EPG')),
-							E('th', {}, _('Logo')),
-							E('th', {}, _('HTTP Unicast URL')),
-							E('th', {}, _('Actions'))
+								E('th', {}, _('Name')),
+								E('th', {}, _('EPG')),
+								E('th', {}, _('Logo')),
+								E('th', {}, _('HTTP Unicast URL')),
+								E('th', {}, _('Actions'))
 							])
 						]),
 						E('tbody', {}, rows)
@@ -1124,25 +1127,22 @@ return view.extend({
 						E('span', { 'class': 'ri-subpanel-title' }, _('Batch Import Channel Sources')),
 						E('span', { 'class': 'ri-help' }, _('Up to 500 saved multicast channels · chunked upload safe for large files'))
 					]),
-					E('ul', { 'class': 'tabs' }, [
-						E('li', { 'class': importTab === 'file' ? 'active' : null }, [
-							E('a', {
-								'href': '#',
-								'click': function(ev) { ev.preventDefault(); importTab = 'file'; renderChannels(); }
-							}, _('Upload File (.m3u / .txt)'))
-						]),
-						E('li', { 'class': importTab === 'paste' ? 'active' : null }, [
-							E('a', {
-								'href': '#',
-								'click': function(ev) { ev.preventDefault(); importTab = 'paste'; renderChannels(); }
-							}, _('Paste Playlist Text'))
-						]),
-						E('li', { 'class': importTab === 'url' ? 'active' : null }, [
-							E('a', {
-								'href': '#',
-								'click': function(ev) { ev.preventDefault(); importTab = 'url'; renderChannels(); }
-							}, _('Fetch from URL'))
-						])
+					E('div', { 'class': 'ri-import-tabs' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'ri-import-tab' + (importTab === 'file' ? ' is-active' : ''),
+							'click': function() { importTab = 'file'; renderChannels(); }
+						}, _('Upload File (.m3u / .txt)')),
+						E('button', {
+							'type': 'button',
+							'class': 'ri-import-tab' + (importTab === 'paste' ? ' is-active' : ''),
+							'click': function() { importTab = 'paste'; renderChannels(); }
+						}, _('Paste Playlist Text')),
+						E('button', {
+							'type': 'button',
+							'class': 'ri-import-tab' + (importTab === 'url' ? ' is-active' : ''),
+							'click': function() { importTab = 'url'; renderChannels(); }
+						}, _('Fetch from URL'))
 					]),
 					tabContent,
 					E('div', { 'class': 'ri-form-grid' }, [
@@ -1385,7 +1385,7 @@ return view.extend({
 					E('div', { 'class': 'ri-actions' }, bulkBtns)
 				]));
 
-				/* 横向分组 tabs：多于 1 个分组才显示，紧跟在搜索框下方 */
+				/* 横向分组 tabs：多于 1 个分组才显示，紧跟在搜索框下方；单行可横向滚动避免多分组换行错位 */
 				if (catOrder.length > 1) {
 					var tabNodes = [
 						E('li', { 'class': chFilter.category === '' ? 'active' : null }, [
@@ -1403,7 +1403,7 @@ return view.extend({
 							}, cn + ' (' + catCounts[cn] + ')')
 						]));
 					});
-					bodyNodes.push(E('ul', { 'class': 'tabs' }, tabNodes));
+					bodyNodes.push(E('ul', { 'class': 'tabs ri-category-tabs' }, tabNodes));
 				}
 			}
 

@@ -632,7 +632,7 @@ msgid "Live MSD Stream Hub & FCC Fast-Zap Telemetry"
 msgstr "实时 MSD 流媒体中心与 FCC 秒切台遥测"
 
 msgid "Logo"
-msgstr "Logo"
+msgstr "台标"
 
 msgid "M2U Online · 0% CPU"
 msgstr "M2U 在线 · 0% CPU"

@@ -580,9 +580,52 @@ html[data-argon-mode] .rtliptv label > input[type="radio"] {
 	resize: vertical;
 	box-sizing: border-box;
 }
-/* 复用主题自带的 .tabs 样式（与页面顶部视图 tabs 一致），仅补充底部间距 */
+/* 分类筛选：复用主题自带的 .tabs 样式，强制单行横向滚动，避免多分组换行错位 / 底边线重叠 */
 .rtliptv .tabs {
 	margin: 0 0 12px;
+}
+.rtliptv .ri-category-tabs {
+	display: flex;
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	scrollbar-width: thin;
+}
+.rtliptv .ri-category-tabs > li {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+/* 导入子标签：沿用已适配 Bootstrap / Argon（深浅色）/ Vantage 三套主题的按钮样式 */
+.rtliptv .ri-import-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.rtliptv .ri-import-tab,
+.rtliptv button.ri-import-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	min-height: 32px;
+	line-height: 1.3;
+	padding: 6px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--ri-border-2);
+	background: var(--ri-surface);
+	color: var(--ri-text);
+	font-size: 12.5px;
+	font-weight: 600;
+	cursor: pointer;
+	appearance: none;
+	-webkit-appearance: none;
+}
+.rtliptv .ri-import-tab.is-active,
+.rtliptv button.ri-import-tab.is-active {
+	border-color: var(--ri-accent-line);
+	background: var(--ri-accent-soft);
+	color: var(--ri-accent);
 }
 .rtliptv .ri-file-row {
 	display: flex;

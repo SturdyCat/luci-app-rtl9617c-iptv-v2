@@ -113,7 +113,7 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = 'rtl9617c-iptv-v2-css';
 	link.rel = 'stylesheet';
-	link.href = L.resource('rtl9617c-iptv-v2/iptv-v2.css') + '?v=20261221a';
+	link.href = L.resource('rtl9617c-iptv-v2/iptv-v2.css') + '?v=20261226a';
 	document.head.appendChild(link);
 }
 
